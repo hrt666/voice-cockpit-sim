@@ -5,6 +5,8 @@ from copy import deepcopy
 from threading import RLock
 
 from .domain import DomainError, initial_state, public, resolve_manual, resolve_tool
+from . import registry
+from .navigation import legacy_sync
 
 ACTION_FIELDS = {
     "tool": ("id", "name", "args"),
@@ -15,6 +17,7 @@ ACTION_FIELDS = {
     "utterance": ("source", "text"),
     "feedback": ("kind",),
     "reset": (),
+    "session": ("profile", "seat"),
 }
 FEEDBACK = {
     "chime": {},
@@ -39,15 +42,19 @@ def checked_text(value, label, limit=128):
 class Engine:
     """One serial writer per instance. Adapters receive call and observe only."""
 
-    def __init__(self):
+    def __init__(self, profile="standard", seat="unknown"):
         self._lock = RLock()
         self._events = []
         self._tick = 0
+        self._log_version = 2
         self._epoch = 0
+        self._profile = "standard"
         self._reset_state()
+        if profile != "standard" or seat != "unknown":
+            self.apply({"op": "session", "profile": profile, "seat": seat})
 
     def _reset_state(self):
-        self._state = initial_state()
+        self._state = {**initial_state(), **registry.initial_extensions(self._profile)}
         self._speaker = "unknown"
         self._faults = {}
         self._requests = {}
@@ -70,7 +77,7 @@ class Engine:
         with self._lock:
             return deepcopy({
                 "state": self._state, "speaker": self._speaker, "tick": self._tick,
-                "epoch": self._epoch, "faults": self._faults, "requests": self._requests,
+                "epoch": self._epoch, "profile": self._profile, "faults": self._faults, "requests": self._requests,
             })
 
     @property
@@ -90,7 +97,7 @@ class Engine:
 
     def _record(self, kind, data):
         self._events.append({
-            "v": 1, "seq": self.sequence + 1, "tick": self._tick,
+            "v": self._log_version, "seq": self.sequence + 1, "tick": self._tick,
             "epoch": self._epoch, "kind": kind, "data": deepcopy(data),
         })
 
@@ -108,6 +115,8 @@ class Engine:
 
     def _tool(self, action):
         rid, name, args = action["id"], action["name"], action["args"]
+        if self._log_version == 2:
+            args = registry.normalize_arguments(name, args)
         self._record("tool.request", {"id": rid, "name": name, "args": args})
         # A retry from another resolved seat must never redirect an own-zone command.
         key = canonical([name, args, self._speaker])
@@ -123,7 +132,10 @@ class Engine:
             prior = self._requests[rid] = {"key": key, "response": None}
         fault = self._faults.pop(rid, None)
         try:
-            changes, result = resolve_tool(name, args, self._state, self._speaker)
+            if self._log_version == 1:
+                changes, result = resolve_tool(name, args, self._state, self._speaker)
+            else:
+                changes, result = registry.resolve(name, args, self._state, self._speaker, self._profile)
         except DomainError as err:
             prior["response"] = self._reject(rid, err.code, str(err))
             return self._reply(rid, prior["response"])
@@ -131,16 +143,34 @@ class Engine:
         if fault == "before_commit":
             self._record("tool.timeout", {"id": rid, "phase": "before_commit"})
             return {"status": "timeout"}
+        if name in registry.SERVICES and registry.OPERATIONS[name]["mode"] == "read":
+            self._record("tool.query", {"id": rid, "name": name})
         if changes:
-            self._state.update(changes)
+            self._commit(changes)
             self._record("tool.commit", {"id": rid, "name": name, "changes": changes})
+        outcome = "ok"
+        if name in registry.windows.OPS:
+            outcome = result["outcome"]
+            for item in result["items"]:
+                self._record("window.result", {"id": rid, **item})
+        if changes:
             self._record("cabin.display", {"id": rid, "changes": changes})
-        prior["response"] = {"status": "ok", "result": result}
+        if outcome == "rejected":
+            prior["response"] = self._reject(rid, "all_targets_rejected", "所有选定车窗均被拒绝。")
+            prior["response"]["result"] = result
+        else:
+            prior["response"] = {"status": outcome, "result": result}
         if fault == "drop_ack":
             self._record("tool.ack_lost", {"id": rid})
             self._record("tool.timeout", {"id": rid, "phase": "awaiting_receipt"})
             return {"status": "timeout"}
         return self._reply(rid, prior["response"])
+
+    def _commit(self, changes):
+        # Derive the richer trip on legacy writes as part of the same commit.
+        # Keep the v1 record/receipt shape so historical MVP logs still replay.
+        self._state.update(legacy_sync(changes, self._state))
+        self._state.update(changes)
 
     def _validate(self, action):
         if not isinstance(action, dict) or not isinstance(action.get("op"), str):
@@ -154,6 +184,9 @@ class Engine:
             checked_text(action["id"], "id")
         if op == "tool":
             checked_text(action["name"], "name")
+        elif op == "session":
+            if self._log_version == 1 or self.sequence or action["profile"] not in ("standard", "basic") or action["seat"] not in ("driver", "passenger", "unknown"):
+                raise ValueError("session 仅用于第一条环境输入，需给出有效配置与座位")
         elif op == "manual":
             return resolve_manual(action["domain"], action["args"], self._state)
         elif op == "speaker" and action["seat"] not in ("driver", "passenger", "unknown"):
@@ -194,11 +227,16 @@ class Engine:
         self._record("input", action)
         if op == "tool":
             return self._tool(action)
-        if op == "speaker":
+        if op == "session":
+            self._profile = action["profile"]
+            self._reset_state()
+            self._speaker = action["seat"]
+            self._record("environment.session", {"profile": self._profile, "seat": self._speaker})
+        elif op == "speaker":
             self._speaker = action["seat"]
             self._record("environment.speaker", {"seat": self._speaker})
         elif op == "manual":
-            self._state.update(manual_changes)
+            self._commit(manual_changes)
             self._record("manual.commit", {"domain": action["domain"], "changes": manual_changes})
             self._record("cabin.display", {"changes": manual_changes})
         elif op == "fault":
@@ -226,6 +264,11 @@ class Engine:
         """Re-execute recorded inputs and verify each derived row, including ordering."""
         rows = list(events)
         sim = cls()
+        if rows:
+            version = rows[0].get("v") if isinstance(rows[0], dict) else None
+            if type(version) is not int or version not in (1, 2):
+                raise ValueError("日志版本未知")
+            sim._log_version = version
         while sim.sequence < len(rows):
             start = sim.sequence
             first = rows[start]

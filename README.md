@@ -1,4 +1,44 @@
-# 车载语音 Agent · 车机模拟器
+# 车载语音 Agent 车机模拟器 · 第二阶段
+
+从同一套本地状态与提交账本，比较模型使用 **9 个领域工具**或 **30 个平铺工具**时的行为。核心、CLI、回放以及 stdio MCP 服务仅依赖 Python 3.10+ 标准库。所有地图与车辆配置均为虚构夹具。
+
+## 先运行一条完整场景
+
+在解包后含有 `cabin/` 的目录执行以下命令。前两行逐回合验证未选车窗、途经点、终点、偏好、温区以及丢回执后的副作用，最后两行用新引擎核验运行日志。
+
+```sh
+python -m cabin.catalog scenario --view grouped --log grouped.events.jsonl
+python -m cabin.catalog scenario --view flat --log flat.events.jsonl
+python -m cabin replay grouped.events.jsonl
+python -m cabin replay flat.events.jsonl
+```
+
+该夹具先将左后窗设为 35%，在丢回执后查询、重试；随后副驾要求打开前排，左前被拒、右前打开。导航连续添加两站，预览另一个终点，再替换其中一站并删除另一站。最后仍去云桥北站东入口，保留避收费偏好，经临江西路的诊所。两视图各执行 16 次业务调用、9 次提交、98 条事件。两份日志可逐字节比较；这组结果检验执行语义，模型准确率和时延需单独试验。
+
+## 接入、清单和研究资料
+
+| 要查看或运行的内容 | 入口 |
+|---|---|
+| 逐项研究证据、权限与中文验收例 | [能力矩阵](docs/capability-matrix.md)；[机器可读目录](docs/capabilities.json) |
+| 核对目录与代码是否同步 | `python -m cabin.matrix --check` |
+| 导出已实现操作、分组名、动作和 schema | `python -m cabin.catalog operations` |
+| 获取模型将看到的描述与输入限制 | `python -m cabin.catalog tools --view grouped` 或 `--view flat` |
+| 启动可连接的 MCP 进程 | `python -m cabin.mcp --view grouped --seat driver --profile standard --log session.events.jsonl`；[客户端配置与协议示例](docs/mcp.md) |
+| 成对比较两种工具描述 | [A/B 场景、计分分母、token 与耗时口径](docs/ab-evaluation.md) |
+| 运行所有测试 | `python -m unittest discover -s tests -v` |
+| 运行第一版中控 | `python -m cabin serve --port 8765`，同机浏览器打开 `http://127.0.0.1:8765/` |
+
+**目录口径。** 61 个稳定 ID 对应 30 个可执行原子、31 个预留原子。可执行项中 6 个沿用或扩展 MVP，24 个为本期新增。车窗目标数、旧命令名、MCP 工具分组及文献数量均不重复计数。预留动作不向模型注册。多个车型手册可以佐证意图存在，各自的硬件、语音与安全权限仍须分别核对。
+
+**调用路径。** MCP 层在 `cabin/mcp.py` 处理 JSON-RPC 生命周期。接口层在 `cabin/registry.py` 将呈现给模型的工具和动作解析为原子 ID。领域层在 `cabin/windows.py`、`navigation.py`、`hvac.py` 计算变更和结果。引擎串行负责日志、幂等和提交，查询或预览只能产生读取回执。混合读写的分组以保守的写工具注解暴露，单个动作的读写属性见原子目录。
+
+**座位、配置与重试。** 通过可信宿主的命令行参数或引擎环境事件给出座位、配置。默认座位未知，仅凭请求参数不能升为主驾。standard 为四扇电窗及可用地图夹具；basic 为前排电窗、无通风预设／后风挡除雾及无地图服务的固定组合。basic 可由可信手动事件装入已有路线，随后查询、暂停、恢复或取消。两者都是测试配置，与厂商车型没有一一对应关系。理想执行器会在同一逻辑提交内更新获准车窗的 target 与 actual，0 为全关、100 为全开。结果逐窗列举，未选窗不变。按同一操作、参数、可信座位和业务 request_id 重试可取得原结果；需要观察最新状态时换新 request_id。
+
+**第一版兼容。** `Engine.observe()` 与 `vehicle.observe` 保留 MVP 快照，扩展状态分别从 `window.get`、`trip.status`、`hvac.get` 读取。`python -m cabin tools` 保留原有六个工具的定义。旧版 `nav.start` 在已有路线时仍可重新设置目的地；二期 `trip.start` 只接受空闲状态，修改既有终点用 `trip.replace_destination` 以保留经停与偏好。新运行记录事件版本 2。重放版本 1 会应用当时的工具集，因当时工具不存在而产生的拒绝也能复现。正常退出的 MCP 进程可将事件写入 `--log` 指定的文件。
+
+**已验证与后续边界。** 阶段二交付验收共 72 项，原有 30 项测试文件保持原样。官方 Python SDK 1.29.0 和直接 stdio JSON-RPC 均实测通过 initialize、tools/list、tools/call。测试含两种工具视图、部分成功、跨视图重试、历史日志重放与目录快照校验。可选的 SDK 或 JSON Schema 开发依赖缺失时，对应用例会跳过；基础运行无需安装它们。本地中控延续第一版五项状态视图，二期域由 MCP 和新 CLI 操作。当前没有真实地图、充电占用、执行器反馈、模型调用或声学计时。下一阶段可按已列预留项接入可控的故障与延时夹具，或按 A/B 方案运行获准的模型试验。
+
+## 第一版操作手册
 
 一个离线、单车厢的 Python 状态引擎。用同一组观察、工具和事件，可以追问一轮对话中的三个问题：Agent 收到了什么，车机实际改了什么，乘员看到了什么。示例输入、地点和规则均为本项目虚构。
 
@@ -54,7 +94,7 @@ python -m cabin replay runs/own-zone.events.jsonl
 | `climate.set` | `{"celsius":22}` | 按测试环境给出的发言座位调本侧，支持 16–30℃、每档 0.5℃。身份未知时拒绝。 |
 | `media.set` | `{"playing":true,"volume":45}` | 播放状态和音量可单独设置。音量为 0–100 的整数，模拟行驶时拒绝大于 70 的语音音量请求。 |
 
-工具参数按声明校验，多余字段会被拒绝。座位由环境的 `speaker` 输入确定。注入车况、指定手动操作的目标座位以及查看故障阶段均属于测试台权限。未来向模型注册工具时，只注册上表六项，并传递公开结果。Python 接口的职责分离适用于可信进程内集成。
+工具参数按声明校验，多余字段会被拒绝。座位由环境的 `speaker` 输入确定。注入车况、指定手动操作的目标座位以及查看故障阶段均属于测试台权限。第一版适配器沿用上表六项，第二阶段模型对外目录见文首入口。Python 接口的职责分离适用于可信进程内集成。
 
 ## 输入、时间与回执
 
@@ -108,7 +148,7 @@ MVP 范围为单会话内存状态、顺序输入、固定 POI 与离散车况�
 
 提示音、压低/恢复与播报启停当前记录为 `feedback.*` 虚拟事件。两个公开布尔位表示媒体是否压低、播报是否进行；`media.volume` 始终表示设定音量。反馈行显式带有 `observation="virtual"`、`playback_time_ns=null`、`sample_index=null`。导航演示用 `playback_id="nav-reply"` 关联播报开始与停止，对应的拟播文本见上表。后续可让播放端在音频回调处采集单调时钟和样本位置，以相关联事件的形式保存实测值。当前 `tick` 没有毫秒换算关系，不能据此计算真实播放或端到端延迟。
 
-## 本次验收记录
+## 第一版验收记录
 
 在 Python 3.12.14 环境中，`python -m unittest discover -s tests -v` 运行 30 项测试，全部通过。其中 5 项通过真实回环 HTTP 连接验证中控，包括四个相同 ID 同时抵达时只提交一次。三个 CLI 演示分别产生 45、25、33 条事件，均经 `python -m cabin replay` 逐条核对一致。
 
