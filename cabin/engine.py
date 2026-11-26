@@ -1,0 +1,240 @@
+"""Deterministic single-session cabin engine, with separate adapter and harness entry points."""
+
+import json
+from copy import deepcopy
+from threading import RLock
+
+from .domain import DomainError, initial_state, public, resolve_manual, resolve_tool
+
+ACTION_FIELDS = {
+    "tool": ("id", "name", "args"),
+    "speaker": ("seat",),
+    "manual": ("domain", "args"),
+    "fault": ("id", "mode"),
+    "advance": ("ticks",),
+    "utterance": ("source", "text"),
+    "feedback": ("kind",),
+    "reset": (),
+}
+FEEDBACK = {
+    "chime": {},
+    "media_duck": {"ducked": True},
+    "media_restore": {"ducked": False},
+    "speech_start": {"speaking": True},
+    "speech_stop": {"speaking": False},
+}
+
+
+def canonical(value):
+    """Stable serialization also distinguishes false from 0 during replay."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def checked_text(value, label, limit=128):
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise ValueError(f"{label} 需要 1 到 {limit} 个字符")
+    return value
+
+
+class Engine:
+    """One serial writer per instance. Adapters receive call and observe only."""
+
+    def __init__(self):
+        self._lock = RLock()
+        self._events = []
+        self._tick = 0
+        self._epoch = 0
+        self._reset_state()
+
+    def _reset_state(self):
+        self._state = initial_state()
+        self._speaker = "unknown"
+        self._faults = {}
+        self._requests = {}
+
+    @property
+    def speaker(self):
+        """Trusted seat context for the operator console."""
+        return self._speaker
+
+    @property
+    def tick(self):
+        return self._tick
+
+    def observe(self):
+        with self._lock:
+            return public(self._state)
+
+    def inspect(self):
+        """Harness-only snapshot. Never send this to a model."""
+        with self._lock:
+            return deepcopy({
+                "state": self._state, "speaker": self._speaker, "tick": self._tick,
+                "epoch": self._epoch, "faults": self._faults, "requests": self._requests,
+            })
+
+    @property
+    def events(self):
+        return self.events_since(0)
+
+    def events_since(self, seq):
+        """Harness-only events strictly after seq (0 means the whole run)."""
+        if type(seq) is not int or seq < 0:
+            raise ValueError("seq 必须为非负整数")
+        with self._lock:
+            return deepcopy(self._events[seq:])
+
+    @property
+    def sequence(self):
+        return len(self._events)
+
+    def _record(self, kind, data):
+        self._events.append({
+            "v": 1, "seq": self.sequence + 1, "tick": self._tick,
+            "epoch": self._epoch, "kind": kind, "data": deepcopy(data),
+        })
+
+    def call(self, request_id, name, args):
+        """Public adapter gateway. Seat and fault controls belong to the harness."""
+        return self.apply({"op": "tool", "id": request_id, "name": name, "args": args})
+
+    def _reply(self, request_id, response):
+        self._record("tool.receipt", {"id": request_id, "response": response})
+        return deepcopy(response)
+
+    def _reject(self, request_id, code, detail):
+        self._record("tool.reject", {"id": request_id, "code": code, "detail": detail})
+        return {"status": "rejected", "code": code, "detail": detail}
+
+    def _tool(self, action):
+        rid, name, args = action["id"], action["name"], action["args"]
+        self._record("tool.request", {"id": rid, "name": name, "args": args})
+        # A retry from another resolved seat must never redirect an own-zone command.
+        key = canonical([name, args, self._speaker])
+        prior = self._requests.get(rid)
+        if prior is not None:
+            if prior["key"] != key:
+                denied = self._reject(rid, "id_conflict", "该请求编号已绑定其他参数、工具或座位。")
+                return self._reply(rid, denied)
+            if prior["response"] is not None:
+                self._record("tool.deduplicated", {"id": rid})
+                return self._reply(rid, prior["response"])
+        else:
+            prior = self._requests[rid] = {"key": key, "response": None}
+        fault = self._faults.pop(rid, None)
+        try:
+            changes, result = resolve_tool(name, args, self._state, self._speaker)
+        except DomainError as err:
+            prior["response"] = self._reject(rid, err.code, str(err))
+            return self._reply(rid, prior["response"])
+
+        if fault == "before_commit":
+            self._record("tool.timeout", {"id": rid, "phase": "before_commit"})
+            return {"status": "timeout"}
+        if changes:
+            self._state.update(changes)
+            self._record("tool.commit", {"id": rid, "name": name, "changes": changes})
+            self._record("cabin.display", {"id": rid, "changes": changes})
+        prior["response"] = {"status": "ok", "result": result}
+        if fault == "drop_ack":
+            self._record("tool.ack_lost", {"id": rid})
+            self._record("tool.timeout", {"id": rid, "phase": "awaiting_receipt"})
+            return {"status": "timeout"}
+        return self._reply(rid, prior["response"])
+
+    def _validate(self, action):
+        if not isinstance(action, dict) or not isinstance(action.get("op"), str):
+            raise ValueError("动作需要字符串 op")
+        op = action["op"]
+        required = {"op", *ACTION_FIELDS.get(op, ())}
+        optional = {"playback_id", "text"} if op == "feedback" else set()
+        if op not in ACTION_FIELDS or not required <= action.keys() <= required | optional:
+            raise ValueError(f"动作或字段不受支持：{op}")
+        if op in ("tool", "fault"):
+            checked_text(action["id"], "id")
+        if op == "tool":
+            checked_text(action["name"], "name")
+        elif op == "manual":
+            return resolve_manual(action["domain"], action["args"], self._state)
+        elif op == "speaker" and action["seat"] not in ("driver", "passenger", "unknown"):
+            raise ValueError("无效座位")
+        elif op == "advance" and (type(action["ticks"]) is not int or action["ticks"] < 1):
+            raise ValueError("ticks 必须为正整数")
+        elif op == "utterance":
+            if action["source"] not in ("script", "human", "agent_user"):
+                raise ValueError("无效话语来源")
+            checked_text(action["text"], "text", 4096)
+        elif op == "feedback":
+            if action["kind"] not in tuple(FEEDBACK):
+                raise ValueError("无效反馈类型")
+            if "playback_id" in action:
+                checked_text(action["playback_id"], "playback_id")
+            if "text" in action:
+                if action["kind"] != "speech_start":
+                    raise ValueError("只有 speech_start 可以携带计划播报文本")
+                checked_text(action["text"], "text", 4096)
+        elif op == "fault":
+            if action["mode"] not in ("before_commit", "drop_ack"):
+                raise ValueError("无效故障类型")
+            if self._requests.get(action["id"], {}).get("response") is not None:
+                raise ValueError("请求已完成；请选择新的请求编号")
+        return None
+
+    def apply(self, action):
+        """Privileged scenario input. Invalid harness commands do not advance time."""
+        with self._lock:
+            return self._apply(json.loads(canonical(action)))
+
+    def _apply(self, action):
+        manual_changes = self._validate(action)
+        op = action["op"]
+        self._tick += action["ticks"] if op == "advance" else 1
+        if op == "reset":
+            self._epoch += 1
+        self._record("input", action)
+        if op == "tool":
+            return self._tool(action)
+        if op == "speaker":
+            self._speaker = action["seat"]
+            self._record("environment.speaker", {"seat": self._speaker})
+        elif op == "manual":
+            self._state.update(manual_changes)
+            self._record("manual.commit", {"domain": action["domain"], "changes": manual_changes})
+            self._record("cabin.display", {"changes": manual_changes})
+        elif op == "fault":
+            self._faults[action["id"]] = action["mode"]
+            self._record("environment.fault", {"id": action["id"], "mode": action["mode"]})
+        elif op == "utterance":
+            self._record("user.utterance", {"source": action["source"], "text": action["text"]})
+        elif op == "feedback":
+            kind = action["kind"]
+            self._state["feedback"].update(FEEDBACK[kind])
+            self._record("feedback." + kind, {
+                **{k: action[k] for k in ("playback_id", "text") if k in action},
+                "observation": "virtual", "playback_time_ns": None, "sample_index": None,
+            })
+        elif op == "reset":
+            self._reset_state()
+            self._record("environment.reset", {})
+            self._record("cabin.display", {"changes": self.observe()})
+        else:
+            self._record("clock.advance", {"ticks": action["ticks"]})
+        return {"status": "ok"}
+
+    @classmethod
+    def replay(cls, events):
+        """Re-execute recorded inputs and verify each derived row, including ordering."""
+        rows = list(events)
+        sim = cls()
+        while sim.sequence < len(rows):
+            start = sim.sequence
+            first = rows[start]
+            if not isinstance(first, dict) or first.get("kind") != "input" or "data" not in first:
+                raise ValueError(f"事件 {start + 1} 应为输入")
+            sim.apply(first["data"])
+            expected = sim._events[start:]
+            for offset, row in enumerate(expected, start):
+                if offset >= len(rows) or canonical(rows[offset]) != canonical(row):
+                    raise ValueError(f"重放在事件 {offset + 1} 处不一致")
+        return sim
+
