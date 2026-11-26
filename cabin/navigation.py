@@ -38,6 +38,7 @@ INDEX = {"type": "integer", "minimum": 0, "description": "从 0 开始的途经�
 PREF = {"type": "string", "enum": list(PREFERENCES)}
 STOPS = {"type": "array", "items": LOCATION, "maxItems": MAX_STOPS, "uniqueItems": True}
 PLAN = {"destination": LOCATION, "stops": STOPS, "preference": PREF}
+ISSUED_ID = {"type": "string", "minLength": 1, "pattern": r"\S"}
 
 
 def _op(group, action, description, mode="read", params=None, required=()):
@@ -46,13 +47,18 @@ def _op(group, action, description, mode="read", params=None, required=()):
 
 
 OPS = {
+    "location.current": _op("poi_search", "current_location", "读取本地测试地图中的固定车位原点。"),
+    "trip.select_alternative": _op(
+        "navigation_control", "select_alternative", "空闲时，按乘员所见那一版的 plan_id 和 option_id 启动具体候选。候选过期须重新展示并确认。", "write",
+        {"plan_id": ISSUED_ID, "option_id": ISSUED_ID}, ["plan_id", "option_id"],
+    ),
     "poi.search": _op("poi_search", "search", "按名称、地址、类别或 ID 搜索固定地点。", params={"query": TEXT}, required=["query"]),
     "poi.nearby": _op("poi_search", "nearby", "搜索模拟车位周围 3 公里的地点。", params={"query": TEXT}),
     "poi.along_route": _op("poi_search", "along_route", "搜索当前行程沿线 500 米内的地点。", params={"query": TEXT}),
     "poi.details": _op("poi_search", "details", "查看地点的地址及入口编号。", params={"poi_id": LOCATION}, required=["poi_id"]),
-    "trip.preview": _op("route_preview", "preview", "只读预览至该地点的三个固定路线方案。", params=PLAN, required=["destination"]),
+    "trip.preview": _op("route_preview", "preview", "只读比较本批可用路线的时间、距离和通行费标记；返回计划、候选编号及展示顺序，当前行程保持不变。", params=PLAN, required=["destination"]),
     "trip.status": _op("navigation_status", "status", "读取当前导航状态、途经点、预计距离和时间。"),
-    "trip.start": _op("navigation_control", "start", "开始一个新行程。", "write", PLAN, ["destination"]),
+    "trip.start": _op("navigation_control", "start", "按明确目的地和偏好直接开始行程。乘员引用已展示路线时，请调用 select_alternative。", "write", PLAN, ["destination"]),
     "trip.pause": _op("navigation_control", "pause", "暂停当前导航，保留行程。", "write"),
     "trip.resume": _op("navigation_control", "resume", "恢复已暂停导航。", "write"),
     "trip.cancel": _op("navigation_control", "cancel", "取消导航并清空行程。", "write"),
@@ -212,6 +218,12 @@ def resolve(op, args, state, seat, profile):
     spec = OPS[op]
     if not isinstance(args, dict) or set(args) - set(spec["params"]) or set(spec["required"]) - set(args):
         raise DomainError("invalid_args", "导航参数缺少必填字段或包含额外字段。")
+    if op == "location.current":
+        return {}, {"label": "云桥模拟起点", "x_m": 0, "y_m": 0, "source": "fixture"}
+    if op == "trip.select_alternative":
+        if any(not isinstance(value, str) or not value.strip() for value in args.values()):
+            raise DomainError("invalid_args", "计划和候选编号均须为非空字符串。")
+        raise DomainError("unknown_plan", "请先通过本次会话的预览签发计划和候选编号。")
     current = state["trip"]
     if op == "trip.status":
         return {}, deepcopy(current)

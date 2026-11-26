@@ -19,6 +19,9 @@ MVP_NAMES = {
     "hvac.set_temperature": "climate.set", "poi.search": "nav.search",
     "trip.start": "nav.start", "trip.cancel": "nav.cancel",
 }
+PHASE3_IDS = {"location.current", "trip.select_alternative"}
+GUIDANCE_OUTPUT_IDS = {"guidance.set_muted", "guidance.repeat"}
+
 REFERENCE = re.compile(r"^\[([\w-]+)\]:\s+(https://\S+)\s*$", re.MULTILINE)
 CITATION = re.compile(r"\[([^\[\]\n]+)\]\[([\w-]+)\]")
 ID = re.compile(r"`([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+)`")
@@ -71,7 +74,7 @@ def build_catalog(path=MATRIX):
         spec = OPERATIONS.get(op)
         delivery = next((v for k, v in fields.items() if k.startswith(("交付", "状态"))), "")
         priority = re.search(r"\bP[0-2]\b", delivery)
-        if not priority or ("预留" in delivery) != (spec is None):
+        if not priority or delivery.startswith("预留") != (spec is None):
             raise ValueError(f"{op} 优先级或交付状态与注册表不符")
         first = next(iter(fields.values()))
         mode = re.search(r"(?:^|，)(读|写)(?=[，；])", first)
@@ -81,13 +84,20 @@ def build_catalog(path=MATRIX):
         if spec and spec["mode"] != mode:
             raise ValueError(f"{op} 读写标记与注册表不符")
         mvp = MVP_NAMES.get(op)
+        phase = "reserved"
+        if spec:
+            phase = "mvp" if mvp else ("phase3" if op in PHASE3_IDS else "phase2")
+        effect = "read_only" if mode == "read" else "state_change"
+        if op in GUIDANCE_OUTPUT_IDS:
+            effect = "guidance_output"
         capabilities.append({
             "id": op,
             "section": section,
             "status": "implemented" if spec else "reserved",
-            "phase": "mvp" if mvp else ("phase2" if spec else "reserved"),
+            "phase": phase,
             "mvp_tool": mvp,
             "mode": mode,
+            "effect": effect,
             "priority": priority[0],
             "fields": fields,
             "sources": citations(" ".join(fields.values()), references, op),
@@ -97,13 +107,13 @@ def build_catalog(path=MATRIX):
     missing = OPERATIONS.keys() - seen
     if missing:
         raise ValueError(f"注册表操作缺少矩阵行：{', '.join(sorted(missing))}")
-    baseline = sum(c["phase"] == "mvp" for c in capabilities)
+    phases = [entry["phase"] for entry in capabilities]
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "matrix_document": "docs/capability-matrix.md",
         "counts": {"total": len(seen), "implemented": len(OPERATIONS),
-                   "reserved": len(seen) - len(OPERATIONS), "mvp": baseline,
-                   "phase2_new": len(OPERATIONS) - baseline},
+                   "reserved": phases.count("reserved"), "mvp": phases.count("mvp"),
+                   "phase2_new": phases.count("phase2"), "phase3_new": phases.count("phase3")},
         "capabilities": capabilities,
     }
 

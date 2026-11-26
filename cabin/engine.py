@@ -7,6 +7,7 @@ from threading import RLock
 from .domain import DomainError, initial_state, public, resolve_manual, resolve_tool
 from . import registry
 from .navigation import legacy_sync
+from .route_plans import BATCHES, RoutePlans
 
 ACTION_FIELDS = {
     "tool": ("id", "name", "args"),
@@ -18,6 +19,7 @@ ACTION_FIELDS = {
     "feedback": ("kind",),
     "reset": (),
     "session": ("profile", "seat"),
+    "route_candidates": ("batch",),
 }
 FEEDBACK = {
     "chime": {},
@@ -46,7 +48,7 @@ class Engine:
         self._lock = RLock()
         self._events = []
         self._tick = 0
-        self._log_version = 2
+        self._log_version = 3
         self._epoch = 0
         self._profile = "standard"
         self._reset_state()
@@ -58,6 +60,7 @@ class Engine:
         self._speaker = "unknown"
         self._faults = {}
         self._requests = {}
+        self._route_plans = RoutePlans(self._epoch)
 
     @property
     def speaker(self):
@@ -115,7 +118,7 @@ class Engine:
 
     def _tool(self, action):
         rid, name, args = action["id"], action["name"], action["args"]
-        if self._log_version == 2:
+        if self._log_version >= 2:
             args = registry.normalize_arguments(name, args)
         self._record("tool.request", {"id": rid, "name": name, "args": args})
         # A retry from another resolved seat must never redirect an own-zone command.
@@ -132,10 +135,15 @@ class Engine:
             prior = self._requests[rid] = {"key": key, "response": None}
         fault = self._faults.pop(rid, None)
         try:
-            if self._log_version == 1:
+            if self._log_version == 1 or (
+                self._log_version == 2 and name in ("location.current", "trip.select_alternative")
+            ):
+                # Those names were unknown when v2 logs were produced.
                 changes, result = resolve_tool(name, args, self._state, self._speaker)
             else:
-                changes, result = registry.resolve(name, args, self._state, self._speaker, self._profile)
+                changes, result = registry.resolve(
+                    name, args, self._state, self._speaker, self._profile, plans=self._route_plans
+                )
         except DomainError as err:
             prior["response"] = self._reject(rid, err.code, str(err))
             return self._reply(rid, prior["response"])
@@ -143,6 +151,10 @@ class Engine:
         if fault == "before_commit":
             self._record("tool.timeout", {"id": rid, "phase": "before_commit"})
             return {"status": "timeout"}
+        if self._log_version >= 3 and name == "trip.preview":
+            # Issue tickets only after the pre-commit fault gate. This is session
+            # bookkeeping for a read; it never starts or edits guidance.
+            result = self._route_plans.preview(result)
         if name in registry.SERVICES and registry.OPERATIONS[name]["mode"] == "read":
             self._record("tool.query", {"id": rid, "name": name})
         if changes:
@@ -171,6 +183,9 @@ class Engine:
         # Keep the v1 record/receipt shape so historical MVP logs still replay.
         self._state.update(legacy_sync(changes, self._state))
         self._state.update(changes)
+        if self._log_version >= 3 and ("navigation" in changes or "trip" in changes):
+            # Includes legacy and manual writes, also if a later acknowledgement is lost.
+            self._route_plans.changed()
 
     def _validate(self, action):
         if not isinstance(action, dict) or not isinstance(action.get("op"), str):
@@ -187,6 +202,10 @@ class Engine:
         elif op == "session":
             if self._log_version == 1 or self.sequence or action["profile"] not in ("standard", "basic") or action["seat"] not in ("driver", "passenger", "unknown"):
                 raise ValueError("session 仅用于第一条环境输入，需给出有效配置与座位")
+        elif op == "route_candidates":
+            batch = action["batch"]
+            if self._log_version < 3 or not isinstance(batch, str) or batch not in BATCHES:
+                raise ValueError("候选批次需为 v3 的 all、ab 或 ac")
         elif op == "manual":
             return resolve_manual(action["domain"], action["args"], self._state)
         elif op == "speaker" and action["seat"] not in ("driver", "passenger", "unknown"):
@@ -239,6 +258,12 @@ class Engine:
             self._commit(manual_changes)
             self._record("manual.commit", {"domain": action["domain"], "changes": manual_changes})
             self._record("cabin.display", {"changes": manual_changes})
+        elif op == "route_candidates":
+            self._route_plans.refresh(action["batch"])
+            self._record("environment.route_candidates", {
+                "batch": action["batch"], "route_revision": self._route_plans.revision,
+                "candidate_generation": self._route_plans.candidate_generation,
+            })
         elif op == "fault":
             self._faults[action["id"]] = action["mode"]
             self._record("environment.fault", {"id": action["id"], "mode": action["mode"]})
@@ -266,7 +291,7 @@ class Engine:
         sim = cls()
         if rows:
             version = rows[0].get("v") if isinstance(rows[0], dict) else None
-            if type(version) is not int or version not in (1, 2):
+            if type(version) is not int or version not in (1, 2, 3):
                 raise ValueError("日志版本未知")
             sim._log_version = version
         while sim.sequence < len(rows):

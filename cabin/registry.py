@@ -52,7 +52,7 @@ def normalize_arguments(operation_id, args):
     return result
 
 
-def resolve(operation_id, args, state, seat, profile):
+def resolve(operation_id, args, state, seat, profile, *, plans=None):
     if operation_id not in SERVICES:
         if profile == "basic" and operation_id in ("nav.search", "nav.start"):
             raise DomainError("offline", "基础配置模拟地图服务离线。")
@@ -60,6 +60,8 @@ def resolve(operation_id, args, state, seat, profile):
     spec = OPERATIONS[operation_id]
     if not isinstance(args, dict) or args.keys() - spec["params"].keys() or set(spec["required"]) - args.keys():
         raise DomainError("invalid_args", "该动作有未声明或缺失的参数。")
+    if operation_id == "trip.select_alternative" and plans is not None:
+        return plans.choose(args, state["trip"], profile)
     return SERVICES[operation_id](operation_id, args, state, seat, profile)
 
 
