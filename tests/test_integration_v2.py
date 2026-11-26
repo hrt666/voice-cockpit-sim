@@ -31,7 +31,7 @@ class CrossLayerTests(unittest.TestCase):
         reply = fresh.call("probe", "window.open", {"targets": ["front_left"]})
         self.assertEqual("ok", reply["status"])
         self.assertEqual(100, reply["result"]["items"][0]["actual"])
-        self.assertEqual({2}, {e["v"] for e in fresh.events})
+        self.assertEqual({3}, {e["v"] for e in fresh.events})
         mixed = [*original[:-1], {**original[-1], "v": 2}]
         with self.assertRaises(ValueError):
             Engine.replay(mixed)
@@ -78,7 +78,7 @@ class CrossLayerTests(unittest.TestCase):
             self.assertEqual({"driver": 21, "passenger": 21}, sim.observe()["climate"])
             self.assertEqual("unknown_speaker", sim.call("warm", "hvac.set_temperature", {"celsius": 25})["code"])
             self.assertIsNone(sim.call("hvac", "hvac.get", {})["result"]["hvac"]["defog"]["rear"])
-        self.assertEqual({2}, {row["v"] for row in e.events})
+        self.assertEqual({3}, {row["v"] for row in e.events})
 
     def test_grouped_action_names_and_payload_cannot_select_private_context(self):
         e = Engine()

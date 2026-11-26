@@ -32,6 +32,42 @@ JSON-RPC 的 `id` 关联一次通信的响应。`arguments.request_id` 关联业
 
 工具返回同时提供 `structuredContent` 对象和内容相同的 JSON 文本。协议错误（例如未知工具）返回 JSON-RPC `error`。动作参数不合规、权限拒绝、超时和部分目标失败通过工具结果的 `isError` 呈现。批量车窗操作仍应读取 `result.items` 查看每扇窗的状态、原因、实际与目标开度。部分成功后再次操作前，先查哪些目标已经生效。
 
+## 从刚展示的候选启动引导
+
+用户问「从哪里出发」时，分组视图调用 `poi_search` 的 `current_location`，平铺视图调用 `location.current`。返回的坐标以米为单位，相对本地测试地图原点，`source=fixture` 标明其来源。
+
+用户说「走刚才第二条」时，客户端从先前展示给用户的那份预览里取 `ordinal=2` 的候选，再将该条的 `option_id` 与同一回包的 `plan_id` 一起提交。以下示例假设已用官方 SDK 建立本页示范的 stdio 会话，且当前行程为空。本地标准配置的默认候选包含第二条。
+
+```python
+preview = await session.call_tool("route_preview", arguments={
+    "request_id": "show-1", "action": "preview",
+    "destination": "south_station", "stops": ["lake_park"],
+})
+shown = preview.structuredContent["result"]
+for item in shown["alternatives"]:
+    print(item["ordinal"], item["preference"], item["distance_m"], item["eta_min"])
+
+# 用户看到上述列表并选了第二条。交互期间保留原回包。
+chosen = next(item for item in shown["alternatives"] if item["ordinal"] == 2)
+selection = {
+    "request_id": "choose-1", "action": "select_alternative",
+    "plan_id": shown["plan_id"], "option_id": chosen["option_id"],
+}
+reply = await session.call_tool("navigation_control", arguments=selection)
+print(reply.structuredContent)
+```
+
+平铺视图对应 `trip.preview`、`trip.select_alternative`，去掉 `action` 字段，保留其余参数。可用新的业务编号调用 `navigation_status` 的 `status` 或 `trip.status` 读取实际行程。空闲时预览不会启动导航。成功的选择会启动引导，同业务编号重发只取原回执。
+
+| 回执 | 对话处理 |
+| --- | --- |
+| `stale_candidates` | 候选批次已刷新。重新预览并展示，再让用户从新列表中确认。之前的「第二条」可能已经换了一条路。 |
+| `stale_plan` | 行程版本发生变化。先查询实际行程，按最新目的地和途经点决定是否重新预览。 |
+| `trip_exists` | 已有活动或暂停的引导。需要改终点、途经点时使用 `trip_change` 对应动作。 |
+| `unknown_plan`、`unknown_option`、`invalid_args` | 检查两个编号是否来自该会话同一份预览。选择接口只接收编号对，直接提交列表序号会被拒绝。 |
+
+`route_revision` 表示行程修订，`candidate_generation` 表示候选批次，`ordinal` 从 1 开始。相同行程修订和候选批次下，相同预览的编号可复现。`route_id` 用来跨批次辨认内容相同的路线；刷新后，即使同一路线仍在，提交也要使用新展示的编号对。这些字段是模拟器的会话约定。
+
 ## 保存实际 stdio 会话供重放
 
 可信操作员可在启动参数末尾添加 `--log session.jsonl`。客户端正常关闭标准输入后，进程会在退出前将引擎事件一次性原子写入指定文件。相对路径按服务进程工作目录解析；目标文件存在时会被替换，建议每场会话使用单独文件名。强制终止的会话可能没有新日志。标准输出是客户端读取的 JSON-RPC 通道，重定向标准输出只会收到线上的回包，并会干扰客户端通信。
@@ -61,3 +97,13 @@ python -m unittest -v tests.test_mcp
 标准库测试通过管道启动实际子进程，检查两种视图的初始化、发现、修改、重试和查询，以及错误消息与权限拒绝。如果当前 Python 环境已有官方 `mcp` 1.x，测试还会用 SDK 的 `stdio_client`、`ClientSession.initialize()`、`list_tools()` 和 `call_tool()` 分别连接两种视图。没有 SDK 时只跳过该互操作用例。[官方 Python SDK 1.x 客户端接口](https://py.sdk.modelcontextprotocol.io/v1/client/)
 
 本次交付用官方 Python SDK 1.29.0 完成两种视图的真实子进程互操作；以上测试 6 项通过，无跳过。
+
+导航候选的额外互操作测试可单独运行。
+
+```bash
+python -m unittest -v tests.test_mcp_route_plans
+```
+
+普通 stdio 用例在分组和平铺视图中各自启动 `python -m cabin.mcp`，读取回包后再构造下一次调用，核验错配编号、失效计划和一次提交。批次刷新用例在测试子进程中复用服务端相同的 `Session` 和 stdio 传输。可信夹具在第一次预览回答后，将「最快、最短」刷新为「最快、避收费」。客户端尝试用旧的第二条后收到拒绝，重新展示并确认新选项后成功启动。这个后台事件只对测试环境开放。官方 SDK 另有用例连入普通入口，验证两个视图返回的编号均可实际提交。
+
+宿主应单独保存实际向乘员展示的列表快照。后台计算的新候选不能更新这份快照，重新展示时才替换。序号解释在宿主完成，MCP 只提交该展示的两个编号。收到过期回执后请用新请求编号获取预览，再向乘员确认。以上交互没有音频输入或播放测量。

@@ -1,14 +1,66 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "matrix_document": "docs/capability-matrix.md",
   "counts": {
-    "total": 61,
-    "implemented": 30,
-    "reserved": 31,
+    "total": 64,
+    "implemented": 32,
+    "reserved": 32,
     "mvp": 6,
-    "phase2_new": 24
+    "phase2_new": 24,
+    "phase3_new": 2
   },
   "capabilities": [
+    {
+      "id": "location.current",
+      "section": "导航与地点",
+      "status": "implemented",
+      "phase": "phase3",
+      "mvp_tool": null,
+      "mode": "read",
+      "effect": "read_only",
+      "priority": "P0",
+      "fields": {
+        "类型、目标与参数": "读；当前模拟车位，无参数；`poi_search/current_location`",
+        "前置 → 生效后状态或观测": "任意状态 → 返回固定标签及平面米坐标 (0, 0)，source 为 fixture；不改行程、无提交",
+        "模拟权限、确认、失败或回执": "standard、basic 均可用；免确认，位置来自本地夹具",
+        "交付与优先级": "三期新增 P0",
+        "中文验收例": "“我们现在在哪？”先回答当前点，再按需启动附近搜索",
+        "官方证据与边界": "API：[高德定位设置与回调][nav-amap-location]；语音：[欧拉 GT 2022 p.157–158，位置查询][ora-gt-2022]。此原点没有 GPS、经纬度、定位精度或地址消歧能力"
+      },
+      "sources": [
+        {
+          "reference": "nav-amap-location",
+          "label": "高德定位设置与回调",
+          "url": "https://lbs.amap.com/api/android-navi-sdk/guide/location-info/location-setting-callback"
+        },
+        {
+          "reference": "ora-gt-2022",
+          "label": "欧拉 GT 2022 p.157–158，位置查询",
+          "url": "https://res.gwm.com.cn/2022/09/19/1821372_223_%E6%AC%A7%E6%8B%89%E5%A5%BD%E7%8C%ABGT-%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E%E4%B9%A6.pdf"
+        }
+      ],
+      "mcp": {
+        "grouped_tool": "poi_search",
+        "action": "current_location",
+        "flat_tool": "location.current",
+        "flat_input_schema": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "\\S",
+              "description": "本次业务操作的唯一编号。重试使用原编号，重新查询使用新编号。"
+            }
+          },
+          "required": [
+            "request_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
     {
       "id": "poi.search",
       "section": "导航与地点",
@@ -16,6 +68,7 @@
       "phase": "mvp",
       "mvp_tool": "nav.search",
       "mode": "read",
+      "effect": "read_only",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "读；`query` 必填，匹配地名、地址片段、类别或固定 ID，空串列出夹具",
@@ -23,7 +76,7 @@
         "模拟权限、确认、失败或回执": "标准，可直接查询；无结果是成功空集，基础配置返回 `offline`；同名应追问分店",
         "交付与优先级": "已有扩展 P0；旧名 `nav.search`",
         "中文验收例": "“找云桥诊所”应列临江东路、西路两家；“临江东路12号”应命中东店；“月球书店”应返回空",
-        "官方证据与边界": "语音：[沃尔沃 POI 搜索与候选选行][nav-volvo-dialog]、[Tesla 按地址导航][nav-tv]；API：[Google Text Search，地址与歧义][nav-text]。本地搜索为子串匹配"
+        "官方证据与边界": "语音：[沃尔沃 POI 搜索与候选选行][nav-volvo-dialog]、[Tesla 按地址导航][nav-tv]；API：[Google Text Search，地址与歧义][nav-text]。高德另提供地理与逆地理编码：[高德搜索产品][nav-amap-search]。本地搜索为子串匹配，未实现真地址解码"
       },
       "sources": [
         {
@@ -40,6 +93,11 @@
           "reference": "nav-text",
           "label": "Google Text Search，地址与歧义",
           "url": "https://developers.google.com/maps/documentation/places/web-service/text-search"
+        },
+        {
+          "reference": "nav-amap-search",
+          "label": "高德搜索产品",
+          "url": "https://lbs.amap.com/product/search/"
         }
       ],
       "mcp": {
@@ -75,6 +133,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "read",
+      "effect": "read_only",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "读；可选 `query`；以模拟车位为中心，曼哈顿距离 ≤ 3,000 米",
@@ -82,7 +141,7 @@
         "模拟权限、确认、失败或回执": "标准，免确认；域外返回空，离线拒绝",
         "交付与优先级": "新增 P0",
         "中文验收例": "“附近有充电站吗？”返回花园充电站，车上仍无导航",
-        "官方证据与边界": "语音：[沃尔沃导航命令，附近分类][nav-volvo]；API：[Google Nearby Search，圆形搜索区与类别][nav-near]；本项目距离度量自行定义"
+        "官方证据与边界": "语音：[沃尔沃导航命令，附近分类][nav-volvo]；API：[Google Nearby Search，圆形搜索区与类别][nav-near]；[高德 Android POI 周边检索][nav-amap-poi]。本项目距离度量自行定义"
       },
       "sources": [
         {
@@ -94,6 +153,11 @@
           "reference": "nav-near",
           "label": "Google Nearby Search，圆形搜索区与类别",
           "url": "https://developers.google.com/maps/documentation/places/web-service/nearby-search"
+        },
+        {
+          "reference": "nav-amap-poi",
+          "label": "高德 Android POI 周边检索",
+          "url": "https://lbs.amap.com/api/android-sdk/guide/map-data/poi"
         }
       ],
       "mcp": {
@@ -128,6 +192,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "read",
+      "effect": "read_only",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "读；可选 `query`；距当前路线折线 ≤ 500 米",
@@ -181,6 +246,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "read",
+      "effect": "read_only",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "读；`poi_id` 指向地点或单独入口",
@@ -236,29 +302,30 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "read",
+      "effect": "read_only",
       "priority": "P0",
       "fields": {
-        "类型、目标与参数": "读；`destination`、可选 `stops`、`preference`；固定最快、最短、避收费三方案",
-        "前置 → 生效后状态或观测": "任意状态 → `selected` 与三个 `alternatives` 返回偏好、米数、分钟、收费标志；现有行程无任何提交",
-        "模拟权限、确认、失败或回执": "标准，免确认；未知地点、途经点重复/超过 8、离线拒绝；方案间可比较",
-        "交付与优先级": "新增 P0",
-        "中文验收例": "“先看看去北站走哪条近，不要开始”；比较路线后查询，原行程仍相同",
-        "官方证据与边界": "手动：[Tesla Selecting an Alternate Route，受配置与高级连接限制][nav-tesla]；API：[Mapbox Directions，alternatives][nav-mapbox]。真实服务可能找不到替代路线，三套固定计算是设计 GT p.193 的触屏预览呈现路线、距离和时间。[欧拉 2022][ora-gt-2022]"
+        "类型、目标与参数": "读；`destination`、可选有序 `stops` 与 `preference`；标准默认三条，A/B 与 A/C 刷新夹具各两条",
+        "前置 → 生效后状态或观测": "返回本次 `plan_id`、各候选 `option_id`、展示顺序、偏好、模拟距离、时长、收费标志。仅产生候选上下文，不提交行程。原字段 `selected` 表示偏好命中时的推荐方案，未在本批中则为 null；不会替乘员确认",
+        "模拟权限、确认、失败或回执": "标准档免确认；非法地点／途经点和离线拒绝。`route_revision` 与 `candidate_generation` 分别绑定行程与候选批次。同一代次、同一输入的重复读取稳定。只可在 idle 选择行前方案",
+        "交付与优先级": "二期新增，三期扩展 P0",
+        "中文验收例": "“先比较去北站的路线，看第二条要多久，先别出发。”预览后仍然空闲",
+        "官方证据与边界": "API：[高德驾车算路][nav-amap-drive]、[高德路径规划 2.0][nav-amap-route]。起终点、有序经停与偏好可参与计算，候选数量和编号寿命由本模拟器定义。触屏预览：[2022 欧拉 GT p.193][ora-gt-2022]"
       },
       "sources": [
         {
-          "reference": "nav-tesla",
-          "label": "Tesla Selecting an Alternate Route，受配置与高级连接限制",
-          "url": "https://www.tesla.com/ownersmanual/model3/en_us/GUID-01F1A582-99D1-4933-B5FB-B2F0203FFE6F.html"
+          "reference": "nav-amap-drive",
+          "label": "高德驾车算路",
+          "url": "https://lbs.amap.com/api/navigation-sdk-for-android/guide/route-plan/drive-route-plan"
         },
         {
-          "reference": "nav-mapbox",
-          "label": "Mapbox Directions，alternatives",
-          "url": "https://docs.mapbox.com/api/navigation/directions/"
+          "reference": "nav-amap-route",
+          "label": "高德路径规划 2.0",
+          "url": "https://lbs.amap.com/api/webservice/guide/api/newroute"
         },
         {
           "reference": "ora-gt-2022",
-          "label": "欧拉 2022",
+          "label": "2022 欧拉 GT p.193",
           "url": "https://res.gwm.com.cn/2022/09/19/1821372_223_%E6%AC%A7%E6%8B%89%E5%A5%BD%E7%8C%ABGT-%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E%E4%B9%A6.pdf"
         }
       ],
@@ -307,12 +374,76 @@
       }
     },
     {
+      "id": "trip.select_alternative",
+      "section": "导航与地点",
+      "status": "implemented",
+      "phase": "phase3",
+      "mvp_tool": null,
+      "mode": "write",
+      "effect": "state_change",
+      "priority": "P0",
+      "fields": {
+        "类型、目标与参数": "写；`plan_id` 与 `option_id` 均取自同一已展示计划，裸序号不作为参数；`navigation_control/select_alternative`",
+        "前置 → 生效后状态或观测": "仅 idle → 将指定候选及其目的地、原有经停与偏好一次提交为 active。不会先提交推荐路线再切换",
+        "模拟权限、确认、失败或回执": "标准档。乘员说“第二条”后使用当时的第二个 ID。导航修订变化回 `stale_plan`；单独更新候选世代回 `stale_candidates`。缓存回执遵循网关的请求编号语义",
+        "交付与优先级": "三期由预留转实现 P0",
+        "中文验收例": "“走刚才第二条。”若中间人工改了行程或候选集已更新，维持现状并重新展示；不把旧编号套到新列表",
+        "官方证据与边界": "API：[高德驾车规划与行前选路][nav-amap-drive]、[高德多方案路线结果][nav-amap-route]。本地的双编号、修订检查和原子提交属于实验协议"
+      },
+      "sources": [
+        {
+          "reference": "nav-amap-drive",
+          "label": "高德驾车规划与行前选路",
+          "url": "https://lbs.amap.com/api/navigation-sdk-for-android/guide/route-plan/drive-route-plan"
+        },
+        {
+          "reference": "nav-amap-route",
+          "label": "高德多方案路线结果",
+          "url": "https://lbs.amap.com/api/webservice/guide/api/newroute"
+        }
+      ],
+      "mcp": {
+        "grouped_tool": "navigation_control",
+        "action": "select_alternative",
+        "flat_tool": "trip.select_alternative",
+        "flat_input_schema": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "\\S",
+              "description": "本次业务操作的唯一编号。重试使用原编号，重新查询使用新编号。"
+            },
+            "plan_id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "option_id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          "required": [
+            "request_id",
+            "plan_id",
+            "option_id"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
       "id": "trip.start",
       "section": "导航与地点",
       "status": "implemented",
       "phase": "mvp",
       "mvp_tool": "nav.start",
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "写；终点、可选有序途经点和偏好；`destination` 取唯一地点/入口 ID",
@@ -395,6 +526,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "写；当前行程，无参数",
@@ -440,6 +572,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "写；当前行程，无参数",
@@ -485,6 +618,7 @@
       "phase": "mvp",
       "mvp_tool": "nav.cancel",
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "写；当前行程，无参数",
@@ -540,6 +674,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "写；`destination` 指向新终点",
@@ -590,6 +725,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "写；`poi_id`、可选 `index`，0 至原长度；省略则追加在终点前",
@@ -660,6 +796,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "写；`index` 0 起、`poi_id` 新站",
@@ -721,6 +858,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "写；`index` 指当前经停列表，从 0 起",
@@ -777,6 +915,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "写；`stops` 必须是原途经点 ID 的完整排列",
@@ -837,6 +976,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "写；`preference` = `fastest` / `shortest` / `avoid_tolls`",
@@ -901,6 +1041,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P1",
       "fields": {
         "类型、目标与参数": "写；当前行程，无参数",
@@ -946,6 +1087,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "read",
+      "effect": "read_only",
       "priority": "P0",
       "fields": {
         "类型、目标与参数": "读；当前行程，无参数",
@@ -953,7 +1095,7 @@
         "模拟权限、确认、失败或回执": "两种配置可用，免确认；对写入超时须用新请求 ID 读真值；相同查询 ID 可能回放旧回执",
         "交付与优先级": "新增 P0",
         "中文验收例": "“还要多久、多远？”显示分钟与米，查询无提交；暂停时仍可查询",
-        "官方证据与边界": "手动：[Tesla Navigating to a Destination，路线里程、时长、到达时间][nav-tesla]；API：[Mapbox Directions，distance/duration][nav-mapbox]。夹具不随车移动，分钟数表达行程估算，没有墙钟到达时刻"
+        "官方证据与边界": "手动：[Tesla Navigating to a Destination，路线里程、时长、到达时间][nav-tesla]；API：[Mapbox Directions，distance/duration][nav-mapbox]。真实导航回调可提供动态数据：[高德 NaviInfo][nav-amap-info]。夹具不随车移动，分钟数表达行程估算，没有墙钟到达时刻"
       },
       "sources": [
         {
@@ -965,6 +1107,11 @@
           "reference": "nav-mapbox",
           "label": "Mapbox Directions，distance/duration",
           "url": "https://docs.mapbox.com/api/navigation/directions/"
+        },
+        {
+          "reference": "nav-amap-info",
+          "label": "高德 NaviInfo",
+          "url": "https://lbs.amap.com/api/android-navi-sdk/guide/navigation-map/navi-info"
         }
       ],
       "mcp": {
@@ -990,31 +1137,27 @@
       }
     },
     {
-      "id": "trip.select_alternative",
+      "id": "trip.in_guidance_alternatives",
       "section": "导航中仍需补齐的产品差异",
       "status": "reserved",
       "phase": "reserved",
       "mvp_tool": null,
-      "mode": "write",
+      "mode": "read",
+      "effect": "read_only",
       "priority": "P1",
       "fields": {
-        "类型、目标与拟定参数": "写；`plan_id`、`alternative_id` 取同一次预览返回的非空 ID，行程修订号为非负整数",
-        "前置 → 期望观测或变更": "已展示仍有效的备选 → 在当前行程应用该方案，保留途经点",
-        "模拟权限、确认、失败或回执": "显式选定；上次预览已过期需重查；未提供备选应返回“无替代路线”",
+        "类型、目标与拟定参数": "读；当前引导会话、路线修订；拟查询运行途中可用的备选",
+        "前置 → 期望观测或变更": "已开始导航并满足提供方条件 → 返回备选与当前主线差异，保留活动主线；未提供备选时回空及原因",
+        "模拟权限、确认、失败或回执": "预期免确认。实际切换会改变活动路线，应另行确认；当前工具目录不提供此读操作，也不允许把行前选路用于途中",
         "交付与优先级": "预留 P1",
-        "中文验收例": "“就走屏幕上第二条”，人工改过途经点后不能把旧第二条写回",
-        "官方证据与边界": "手动：[Tesla Selecting an Alternate Route][nav-tesla]；API：[Mapbox Directions，备选可能不存在][nav-mapbox]；版本绑定为设计。当前可按偏好选固定路线"
+        "中文验收例": "“已经在走了，还有没有别的路线？”不可把出发前的第二条当作沿途新方案。有经停时应说明可用性",
+        "官方证据与边界": "API：[高德 Android 多路线导航／注意点][nav-amap-multi]。该指南列多路径策略、直线距离不超过 80 km、无途经点等条件。差值可用于选择，不保证每次有备选"
       },
       "sources": [
         {
-          "reference": "nav-tesla",
-          "label": "Tesla Selecting an Alternate Route",
-          "url": "https://www.tesla.com/ownersmanual/model3/en_us/GUID-01F1A582-99D1-4933-B5FB-B2F0203FFE6F.html"
-        },
-        {
-          "reference": "nav-mapbox",
-          "label": "Mapbox Directions，备选可能不存在",
-          "url": "https://docs.mapbox.com/api/navigation/directions/"
+          "reference": "nav-amap-multi",
+          "label": "高德 Android 多路线导航／注意点",
+          "url": "https://lbs.amap.com/api/android-navi-sdk/guide/navigation-map/multi-navi-path"
         }
       ],
       "mcp": null
@@ -1026,6 +1169,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "read",
+      "effect": "read_only",
       "priority": "P1",
       "fields": {
         "类型、目标与拟定参数": "读；停车设施 ID，返回类型、收费或可用性及时间戳（资料允许时）",
@@ -1056,6 +1200,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "read",
+      "effect": "read_only",
       "priority": "P1",
       "fields": {
         "类型、目标与拟定参数": "读；充电站 ID 与车辆插头类型；接口兼容性、额定功率、空闲数及采集时间",
@@ -1091,6 +1236,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "read",
+      "effect": "read_only",
       "priority": "P2",
       "fields": {
         "类型、目标与拟定参数": "读；终点与 0–8 个有序经停 POI；当前和最低到站电量均 0–100%；插头类型取该虚构配置声明集合",
@@ -1121,6 +1267,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "read",
+      "effect": "read_only",
       "priority": "P1",
       "fields": {
         "类型、目标与拟定参数": "读；路线或地点 ID、缓存区域/版本、有效期",
@@ -1145,15 +1292,42 @@
       "mcp": null
     },
     {
+      "id": "guidance.next_maneuver",
+      "section": "导航中仍需补齐的产品差异",
+      "status": "reserved",
+      "phase": "reserved",
+      "mvp_tool": null,
+      "mode": "read",
+      "effect": "read_only",
+      "priority": "P1",
+      "fields": {
+        "类型、目标与拟定参数": "读；当前引导会话，拟查询下一动作和距动作点的距离",
+        "前置 → 期望观测或变更": "有有效引导快照 → 返回下一转向及可用路口信息；无活动会话或快照时明确不可用",
+        "模拟权限、确认、失败或回执": "预期免确认；读不发声、不重播、不改变路线。现有固定 POI 与总距离不能推算下一转向",
+        "交付与优先级": "预留 P1",
+        "中文验收例": "“下个路口怎么走？”不要把总剩余距离当成到下一个路口的距离，也不要擅自重播",
+        "官方证据与边界": "API：[高德导航实时数据／NaviInfo 与转向图标][nav-amap-info]。依赖导航更新，未验证该询问在特定厂商车机上可语音执行"
+      },
+      "sources": [
+        {
+          "reference": "nav-amap-info",
+          "label": "高德导航实时数据／NaviInfo 与转向图标",
+          "url": "https://lbs.amap.com/api/android-navi-sdk/guide/navigation-map/navi-info"
+        }
+      ],
+      "mcp": null
+    },
+    {
       "id": "guidance.set_muted",
       "section": "导航中仍需补齐的产品差异",
       "status": "reserved",
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "guidance_output",
       "priority": "P1",
       "fields": {
-        "类型、目标与拟定参数": "写；当前导航播报、`muted` 布尔值",
+        "类型、目标与拟定参数": "写；输出副作用。当前导航播报、`muted` 布尔值",
         "前置 → 期望观测或变更": "有行程 → 只改变导航语音播报开关，地图引导和媒体设置保留",
         "模拟权限、确认、失败或回执": "模拟可用性单独声明；若无导航播报通道，不声称已静音",
         "交付与优先级": "预留 P1",
@@ -1181,9 +1355,10 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "guidance_output",
       "priority": "P2",
       "fields": {
-        "类型、目标与拟定参数": "写；空对象，重播最近一条可用引导提示",
+        "类型、目标与拟定参数": "写；输出副作用。空对象，重播最近一条可用引导提示",
         "前置 → 期望观测或变更": "有可重播提示 → 仅生成该提示的虚拟重播事件，不修改行程",
         "模拟权限、确认、失败或回执": "免确认；尚无提示时返回无可重播内容，提示重放与真实音频送达分开记录",
         "交付与优先级": "预留 P2",
@@ -1206,6 +1381,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "read",
+      "effect": "read_only",
       "priority": "P0",
       "fields": {
         "对象／动作／参数": "四侧窗，读，窗选集",
@@ -1270,6 +1446,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "对象／动作／参数": "四侧窗，写，窗选集",
@@ -1344,6 +1521,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "对象／动作／参数": "四侧窗，写，窗选集",
@@ -1418,6 +1596,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "对象／动作／参数": "四侧窗，写，窗选集、percent 整数 0～100",
@@ -1494,6 +1673,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P1",
       "fields": {
         "对象／动作／参数": "四侧窗，写，窗选集",
@@ -1558,6 +1738,7 @@
       "phase": "mvp",
       "mvp_tool": "vehicle.observe",
       "mode": "read",
+      "effect": "read_only",
       "priority": "P0",
       "fields": {
         "对象／动作／参数": "整舱，读，空对象",
@@ -1601,6 +1782,7 @@
       "phase": "mvp",
       "mvp_tool": "media.set",
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "对象／动作／参数": "媒体，写，playing 布尔、volume 整数 0～100，至少一项",
@@ -1664,6 +1846,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "read",
+      "effect": "read_only",
       "priority": "P0",
       "fields": {
         "对象／动作／参数": "双温区及共享设置，读，空对象",
@@ -1712,6 +1895,7 @@
       "phase": "mvp",
       "mvp_tool": "climate.set",
       "mode": "write",
+      "effect": "state_change",
       "priority": "P0",
       "fields": {
         "对象／动作／参数": "可信发言人本侧，写，celsius 16～30、0.5℃步长",
@@ -1772,6 +1956,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P1",
       "fields": {
         "对象／动作／参数": "前舱共享风量，写，level 整数 1～5",
@@ -1826,6 +2011,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P1",
       "fields": {
         "对象／动作／参数": "前舱送风方式，写，mode 为 auto、face、feet、face_feet",
@@ -1889,6 +2075,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P1",
       "fields": {
         "对象／动作／参数": "前舱循环，写，enabled 布尔",
@@ -1941,6 +2128,7 @@
       "phase": "phase2",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P1",
       "fields": {
         "对象／动作／参数": "挡风玻璃，写，glass 为 front 或 rear、enabled 布尔",
@@ -2001,6 +2189,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P1",
       "fields": {
         "对象／动作／候选参数": "共享空调，写，enabled 布尔",
@@ -2029,6 +2218,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P1",
       "fields": {
         "对象／动作／候选参数": "两侧温区，写，enabled 布尔",
@@ -2052,6 +2242,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P1",
       "fields": {
         "对象／动作／候选参数": "发言人本座，写，level 0～3（0 关）",
@@ -2080,6 +2271,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P1",
       "fields": {
         "对象／动作／候选参数": "发言人本座，写，level 0～3",
@@ -2103,6 +2295,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "发言人本座，写，level 0～3",
@@ -2126,6 +2319,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "指定座椅，写，axis 前后／靠背、position 归一化 0～100",
@@ -2149,6 +2343,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P1",
       "fields": {
         "对象／动作／候选参数": "方向盘加热，写，level 0～3",
@@ -2172,6 +2367,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "read",
+      "effect": "read_only",
       "priority": "P1",
       "fields": {
         "对象／动作／候选参数": "车门锁，读，候选 target 为 front_left／front_right／rear_left／rear_right／all",
@@ -2200,6 +2396,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "中央门锁，写，locked 布尔",
@@ -2223,6 +2420,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "后门内开启保护，写，side 左／右／双侧、enabled 布尔",
@@ -2251,6 +2449,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "后排车窗开关，写，enabled 布尔",
@@ -2279,6 +2478,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "read",
+      "effect": "read_only",
       "priority": "P1",
       "fields": {
         "对象／动作／候选参数": "后背门，读，空对象",
@@ -2302,6 +2502,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "电动后背门，写，空对象",
@@ -2330,6 +2531,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "电动后背门，写，空对象",
@@ -2358,6 +2560,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "左右外后视镜，写，folded 布尔",
@@ -2381,6 +2584,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "指定外后视镜，写，候选 side 为 left／right／both，enabled 布尔",
@@ -2409,6 +2613,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P1",
       "fields": {
         "对象／动作／候选参数": "本座阅读灯，写，enabled 布尔",
@@ -2437,6 +2642,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "内饰氛围灯，写，候选 color 为 white／blue／green；按车型色盘取子集",
@@ -2460,6 +2666,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "外部前照灯，写，mode 自动／近光",
@@ -2488,6 +2695,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "可开启天窗，写，percent 0～100",
@@ -2516,6 +2724,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "电动遮阳帘，写，percent 0～100",
@@ -2544,6 +2753,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "前风挡雨刮，写，候选 mode 为 off／auto／low／high",
@@ -2567,6 +2777,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "充电口盖，写，open 布尔",
@@ -2590,6 +2801,7 @@
       "phase": "reserved",
       "mvp_tool": null,
       "mode": "write",
+      "effect": "state_change",
       "priority": "P2",
       "fields": {
         "对象／动作／候选参数": "辅助泊车意图，写，虚构场景中无参数",

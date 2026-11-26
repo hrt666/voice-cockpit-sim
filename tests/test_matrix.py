@@ -27,11 +27,12 @@ class MatrixTests(unittest.TestCase):
 
     def test_phase_counts_and_legacy_names_are_complete(self):
         self.assertEqual(self.catalog["counts"], {
-            "total": 61, "implemented": 30, "reserved": 31, "mvp": 6, "phase2_new": 24,
+            "total": 64, "implemented": 32, "reserved": 32, "mvp": 6,
+            "phase2_new": 24, "phase3_new": 2,
         })
         baseline = [row["mvp_tool"] for row in self.by_id.values() if row["phase"] == "mvp"]
         self.assertCountEqual(baseline, TOOLS.keys())
-        for phase, expected in [("mvp", 6), ("phase2", 24), ("reserved", 31)]:
+        for phase, expected in [("mvp", 6), ("phase2", 24), ("phase3", 2), ("reserved", 32)]:
             self.assertEqual(expected, sum(r["phase"] == phase for r in self.by_id.values()))
 
     def test_every_exposed_tool_maps_to_an_implemented_id_in_both_views(self):
@@ -55,11 +56,30 @@ class MatrixTests(unittest.TestCase):
         for op in self.by_id.keys() - implemented:
             self.assertIsNone(self.by_id[op]["mcp"])
 
+    def test_navigation_phase_and_output_effects(self):
+        self.assertEqual(self.catalog["schema_version"], 2)
+        self.assertEqual(len(export_tools("grouped")), 9)
+        additions = {op for op, row in self.by_id.items() if row["phase"] == "phase3"}
+        self.assertEqual(additions, {"location.current", "trip.select_alternative"})
+        current = self.by_id["location.current"]
+        selection = self.by_id["trip.select_alternative"]
+        self.assertEqual((current["effect"], current["mcp"]["grouped_tool"],
+                          current["mcp"]["action"]), ("read_only", "poi_search", "current_location"))
+        self.assertEqual((selection["effect"], selection["mcp"]["grouped_tool"],
+                          selection["mcp"]["action"]), ("state_change", "navigation_control", "select_alternative"))
+        outputs = {op for op, row in self.by_id.items() if row["effect"] == "guidance_output"}
+        self.assertEqual(outputs, {"guidance.set_muted", "guidance.repeat"})
+        for op in outputs:
+            self.assertEqual(self.by_id[op]["mode"], "write")
+        for op in ("guidance.next_maneuver", "trip.in_guidance_alternatives"):
+            self.assertEqual(self.by_id[op]["effect"], "read_only")
+            self.assertIsNone(self.by_id[op]["mcp"])
+
     def test_each_atomic_row_cites_resolvable_official_sources(self):
         domains = {
             "android.googlesource.com", "bbs.xiaopeng.com", "developer.android.com",
             "developers.google.com", "docs.mapbox.com", "res.gwm.com.cn", "source.android.com",
-            "support.google.com", "www.nio.com", "www.tesla.cn", "www.tesla.com",
+            "support.google.com", "lbs.amap.com", "www.nio.com", "www.tesla.cn", "www.tesla.com",
             "www.volvocars.com", "www.xiaopeng.com", "www.xpeng.com",
         }
         markdown = MATRIX.read_text(encoding="utf-8")
