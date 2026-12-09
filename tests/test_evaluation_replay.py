@@ -5,8 +5,9 @@ import unittest
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Thread
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from cabin import replay
 from cabin.audio.config import read_config
 from cabin.experiments.config import FIXTURE, register_wav
 from cabin.experiments.service import run_matrix
@@ -53,6 +54,14 @@ class ReplayMediaTests(unittest.TestCase):
             self.assertEqual(expected, self.get(self.uploaded)[2])
         self.assertEqual(initial, self.server.experiments.recent())
         self.assertEqual(0, self.server.engine.sequence)
+
+    def test_cancelled_playback_does_not_retry_as_a_storage_error(self):
+        handler = Mock(server=self.server, path="/api/replay/runs/" + self.builtin + "/input.wav")
+        handler._send.side_effect = BrokenPipeError()
+        self.assertTrue(replay.get(handler))
+        handler._send.assert_called_once_with(200, FIXTURE.read_bytes(), "audio/wav")
+        with patch.object(self.server.experiments, "get", side_effect=OSError("storage unavailable")):
+            self.assertEqual(503, self.get(self.builtin)[0])
 
     def test_unknown_run_and_foreign_origin(self):
         self.assertEqual(404, self.get("0" * 32)[0])
