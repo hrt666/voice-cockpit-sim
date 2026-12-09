@@ -133,9 +133,9 @@ def validate(script):
     return script
 
 
-def parse(raw):
-    if len(raw) > MAX_BYTES:
-        raise ValueError(f"剧本超过 {MAX_BYTES} 字节")
+def parse(raw, limit=MAX_BYTES):
+    if len(raw) > limit:
+        raise ValueError(f"JSON 超过 {limit} 字节")
 
     def unique(pairs):
         result = {}

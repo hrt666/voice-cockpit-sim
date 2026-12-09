@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import wave
+from os import PathLike
 from struct import error as StructError
 
 RATE = 16_000
@@ -12,8 +13,9 @@ MAX_CHUNK_BYTES = 65_536
 
 
 def read_wav(path):
+    """Read the same WAV contract from a path or an uploaded binary stream."""
     try:
-        with wave.open(str(path), "rb") as source:
+        with wave.open(str(path) if isinstance(path, PathLike) else path, "rb") as source:
             if (source.getnchannels(), source.getsampwidth(), source.getframerate(),
                     source.getcomptype()) != (1, 2, RATE, "NONE"):
                 raise ValueError("输入须为 16 kHz 单声道 16 位 PCM WAV")

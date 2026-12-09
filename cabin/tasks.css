@@ -22,3 +22,13 @@ button:hover{background:#34494a}button:disabled,fieldset:disabled button{opacity
 .turn{border-top:1px solid var(--line);padding:9px 0}.turn summary{display:flex;gap:12px;align-items:baseline}.turn summary:after{content:"＋";margin-left:auto;color:var(--soft)}.turn[open] summary:after{content:"−"}.stamp{font: .8rem ui-monospace,monospace;color:var(--soft);white-space:nowrap}.branch{color:var(--mint)}
 .turn p{font-size:.88rem;line-height:1.7;margin:6px 0;overflow-wrap:anywhere}.turn-body{border-left:2px solid #4a6460;padding-left:12px;margin:9px 0 3px}.commit{color:#b8dde9}.event-note{color:#ead399}button,a,summary{touch-action:manipulation}
 @media(max-width:760px){.bar,main{padding-inline:14px}.bar{gap:14px}.layout{grid-template-columns:1fr}.pad,.head{padding:14px}.event-row{grid-template-columns:1fr 1fr}.event-row label:last-child{grid-column:1/-1}.event-row:last-child{grid-template-columns:1fr 1fr}.local{display:none}.library{flex-wrap:wrap}.library select{max-width:100%;flex:1}.library button{margin-left:0}.turn summary{gap:7px;flex-wrap:wrap}}
+
+[hidden]{display:none!important}
+.runbox label,.runbox .hint,#dynamic-options label,#human-controls label{margin-bottom:10px}
+#dynamic-options{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+#clip-panel audio,#output-player{display:block;width:min(100%,500px);margin:14px 0}
+#human-live,#audio-result{margin-top:12px}.exports{display:flex;gap:8px;flex-wrap:wrap}
+#conversation{max-height:20rem;overflow:auto;border-left:2px solid var(--line);padding-left:12px;margin:14px 0;line-height:1.7}
+#conversation p,#audio-events li{overflow-wrap:anywhere}
+#human-controls .actions{align-items:end}#human-controls .actions label{margin:0}
+@media(max-width:760px){.exports{justify-content:end}.head{flex-wrap:wrap}}
