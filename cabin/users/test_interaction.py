@@ -57,6 +57,33 @@ class InteractionPassengerTests(unittest.TestCase):
         j.emit("task.completed", **task, revision=1, request_id="r1")
         self.assertIsNone(j.choose(goals))
 
+    def test_media_queue_requires_observed_setup_or_player_commit(self):
+        next_song = goal("next", "下一首")
+        next_song["options"][0]["requires"] = "media_queue"
+        j = Journal()
+        j.emit("interaction.started", setup={"media_item": "requested-song"})
+        j.said("song", "放陶喆的歌")
+        j.emit("tool.request", name="media.play", args={"item_id": "song"})
+        j.emit("tool.receipt", name="content.search", response={"items": [{"id": "song"}]})
+        j.emit("tool.commit", name="media.set", changes={"media": {"volume": 45, "playing": True}})
+        self.assertIsNone(j.choose([next_song]))
+        optional = deepcopy(next_song)
+        optional["options"].append({"text": "放大地图", "actions": [{"thread": "map", "act": "map.view", "args": {}}]})
+        self.assertEqual(j.choose([optional])["text"], "放大地图")
+
+        playing = j.emit("tool.commit", name="media.play", changes={"player": {"item_id": "song"}})
+        self.assertEqual(j.choose([next_song])["trigger_order"], playing)
+        j.emit("tool.commit", name="media.set", changes={"media": {"playing": False}})
+        self.assertEqual(j.choose([next_song])["trigger_order"], playing)
+        j.emit("tool.commit", changes={"player": {"item_id": None}})
+        self.assertIsNone(j.choose([next_song]))
+
+        ready = Journal()
+        setup = ready.emit("interaction.started", media_queue="paused-song")
+        self.assertEqual(ready.choose([next_song])["trigger_order"], setup)
+        next_song["options"][0]["requires"] = "unknown"
+        self.assertIsNone(ready.choose([next_song]))
+
     def test_movie_requires_acknowledged_current_segment_and_remaining_playback(self):
         j = Journal()
         j.said("movies", "推荐科幻电影")

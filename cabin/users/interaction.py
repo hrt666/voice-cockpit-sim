@@ -27,6 +27,7 @@ class _Observed:
         self.stopped = {}
         self.source = {}
         self.references = {}
+        self.prerequisites = {}
         self.start = None
         self.now = now
         for row in timeline:
@@ -38,6 +39,11 @@ class _Observed:
             self.source[order] = source
             if kind in ("interaction.started", "runner.started"):
                 self.start = order
+                self.prerequisites["media_queue"] = order if data.get("media_queue") else None
+            elif kind == "tool.commit":
+                player = data.get("changes", {}).get("player", {})
+                if "item_id" in player:
+                    self.prerequisites["media_queue"] = order if player["item_id"] else None
             elif kind == "user.utterance" and source:
                 self.said[source] = row
                 if "reference_orders" in data:
@@ -179,6 +185,10 @@ def choose_utterance(intents, timeline, *, now_ms, seed=0):
         if audience not in ("assistant", "passenger", "backchannel"):
             continue
         for index, option in enumerate(goal["options"]):
+            requirement = option.get("requires")
+            observed = seen.prerequisites.get(requirement)
+            if requirement is not None and observed is None:
+                continue
             actions = option["actions"]
             if audience != "assistant" and actions:
                 continue
@@ -186,7 +196,9 @@ def choose_utterance(intents, timeline, *, now_ms, seed=0):
             if not all(references):
                 continue
             anchors = sorted({r["order"] for group in references for r in group})
-            cause = max(trigger or 0, anchors[-1]) if when["kind"] == "any" and anchors else trigger
+            cause = trigger
+            if when["kind"] == "any":
+                cause = max((o for o in (trigger, observed, *anchors) if o is not None), default=None)
             # Opportunity-specific requests take precedence over flexible ones;
             # independent goals and alternative phrasings vary reproducibly.
             priority = (goal.get("optional", False), when["kind"] == "any",
