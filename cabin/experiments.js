@@ -8,7 +8,7 @@ const roles = {asr: 'ASR · 语音识别', llm: 'LLM · 对话与工具', tts: '
 const adapterNames = {'fixture.clip-lookup': '本地标准转写', 'fixture.misheard-clip': '本地错听反例',
   'fixture.thermostat': '按指令设温', 'fixture.reply-only': '仅口头确认', 'fixture.low-tone': '低音提示',
   'fixture.high-tone': '高音提示', 'fixture.empty-output': '空输出协议反例', 'fixture.native-thermostat': '原生设温', 'fixture.claim-only': '原生仅确认'};
-let catalog, nextArm = 0, retry, busy = false, opening = 0;
+let catalog, assistantIdPattern, nextArm = 0, retry, busy = false, opening = 0;
 const scenes = new Map();
 let humanSelection = null;
 
@@ -46,22 +46,25 @@ function addScene(key, title, scene) {
 }
 function showRecording(key) {
   const record = catalog.recordings.find(item => item.id === key);
-  if (!record) return;
+  if (!record) { el('wav-digest').textContent = ''; return; }
   el('wav-digest').textContent = (record.reason ? record.reason + ' ' : '') + (record.samples / record.sample_rate_hz).toFixed(2) + ' 秒 · PCM SHA-256 ' + record.sha256_pcm;
 }
 function recordings(key) {
-  el('recording').replaceChildren();
+  const prompt = new Option('请选择录音种子', '');
+  prompt.disabled = true;
+  el('recording').replaceChildren(prompt);
   for (const row of catalog.recordings) {
     const name = row.source === 'fixture' ? '内置 · 当前座位设温' : '导入 · ' + row.sha256_wav.slice(0, 12);
     el('recording').add(new Option(name, row.id));
   }
-  if (key) el('recording').value = key;
+  el('recording').value = key;
   showRecording(el('recording').value);
 }
 function inputs() {
   if (isAudio()) {
     const record = catalog.recordings.find(r => r.id === el('recording').value);
-    if (record?.available === false) throw Error(record.reason);
+    if (!record) throw Error('请重新选择录音种子或上传有效 WAV。');
+    if (record.available === false) throw Error(record.reason);
     return Array.from(document.querySelectorAll('[name=seat]:checked'), item =>
       ({mode: 'fixed_wav', seat: item.value, recording_id: el('recording').value}));
   }
@@ -77,14 +80,31 @@ function inputs() {
     preferences: el('persona').value, style: el('style').value};
   return seeds.map(seed => ({mode: 'dynamic', seed, spec}));
 }
+function validateAssistantIds() {
+  const fields = Array.from(el('arms').querySelectorAll('[name=id], [name=preset]'));
+  const ids = fields.map(field => field.value);
+  const rules = catalog.assistant_ids;
+  let firstError = '';
+  for (const field of fields) {
+    let error = '';
+    if (field.name === 'id' && !assistantIdPattern.test(field.value)) error = rules.format_error;
+    else if (ids.indexOf(field.value) !== ids.lastIndexOf(field.value)) error = rules.duplicate_error;
+    field.setCustomValidity(error);
+    field.setAttribute('aria-invalid', String(Boolean(error)));
+    if (error && !firstError) firstError = error;
+  }
+  el('assistant-error').textContent = firstError;
+  return !firstError;
+}
 function count() {
   let total = 0, message = '';
   try { total = inputs().length * el('arms').children.length; } catch (err) { message = err.message; }
   el('arm-count').textContent = message || (total + ' / ' + catalog.max_arms + ' 组');
-  el('run').disabled = busy || total < 1 || total > catalog.max_arms;
+  const idsValid = validateAssistantIds();
+  el('run').disabled = busy || !idsValid || total < 1 || total > catalog.max_arms;
   el('add-arm').disabled = el('arms').children.length >= catalog.max_arms;
   for (const b of el('arms').querySelectorAll('.remove')) b.disabled = el('arms').children.length <= 1;
-  return total;
+  return !el('run').disabled;
 }
 function addArm() {
   const index = ++nextArm, row = make('div', undefined, 'arm');
@@ -92,8 +112,11 @@ function addArm() {
   row.append(head, grid);
   const mode = isAudio() ? selectField(head, '助手类型', 'mode', {cascade: '级联 · ASR / LLM / TTS', native: '原生 · A2A'},
     el('arms').children.length === 1 ? 'native' : 'cascade') : null;
-  if (!mode) selectField(head, '文本助手', 'preset', catalog.text_assistants,
-    Object.keys(catalog.text_assistants)[el('arms').children.length % Object.keys(catalog.text_assistants).length]);
+  if (!mode) {
+    const names = Object.keys(catalog.text_assistants);
+    const preset = selectField(head, '文本助手', 'preset', catalog.text_assistants, names[el('arms').children.length % names.length]);
+    preset.setAttribute('aria-describedby', 'assistant-error');
+  }
   const remove = make('button', '移除', 'remove');
   remove.type = 'button';
   remove.onclick = () => { row.remove(); count(); };
@@ -101,7 +124,8 @@ function addArm() {
   function stages() {
     grid.replaceChildren();
     const name = make('label', '配置标识'), id = make('input');
-    id.name = 'id'; id.maxLength = 64; id.value = mode.value + '-' + index;
+    id.name = 'id'; id.value = mode.value + '-' + index;
+    id.setAttribute('aria-describedby', 'assistant-error');
     name.append(id); grid.append(name);
     const keys = mode.value === 'cascade' ? ['asr', 'llm', 'tts'] : ['a2a'];
     for (const role of keys) {
@@ -109,7 +133,7 @@ function addArm() {
       selectField(grid, roles[role], role, choices);
     }
   }
-  if (mode) { mode.onchange = stages; stages(); }
+  if (mode) { mode.onchange = () => { stages(); count(); }; stages(); }
   el('arms').append(row);
   count();
 }
@@ -161,6 +185,7 @@ async function historyRows() {
   if (!runs.length) el('history').append(make('p', '尚无已保存的运行。', 'hint'));
 }
 async function run() {
+  if (!count()) return;
   el('setup').disabled = true; busy = true;
   try {
     const config = {scenario: selectScene(), inputs: inputs(), assistants: Array.from(el('arms').children, assistant)};
@@ -209,6 +234,7 @@ async function readRun(id) {
 }
 async function initialize() {
   catalog = await request('catalog');
+  assistantIdPattern = new RegExp('^(?:' + catalog.assistant_ids.pattern + ')$');
   addScene('audio', '固定 WAV · ' + catalog.audio_scene.title, {kind: 'audio', id: catalog.audio_scene.id});
   for (const script of catalog.tasks)
     addScene('task/' + script.id, '任务剧本 · ' + script.title, {kind: 'task', script});
@@ -219,7 +245,7 @@ async function initialize() {
         addScene(key, '已保存 · ' + script.title + ' · ' + key.slice(-8), {kind: 'task', script});
     } catch (_) { /* Ignore a damaged local draft. The server validates every selected script. */ }
   }
-  recordings();
+  recordings('set-temperature');
   for (const [id, label] of Object.entries(catalog.users.providers)) el('provider').add(new Option(label, id));
   el('persona').value = catalog.users.default_preferences; el('style').value = catalog.users.default_style;
   configure();
@@ -263,17 +289,25 @@ el('setup').oninput = () => { if (catalog) count(); };
 el('add-arm').onclick = addArm; el('run').onclick = run;
 el('refresh').onclick = () => historyRows().catch(err => status(err.message, true));
 el('lookup').onsubmit = e => { e.preventDefault(); openRun(el('run-id').value.trim()); };
-el('recording').onchange = () => { showRecording(el('recording').value); count(); };
+el('recording').onchange = () => {
+  const record = catalog.recordings.find(r => r.id === el('recording').value);
+  showRecording(el('recording').value);
+  count();
+  if (record) status(record.available ? '已选择录音种子。' : record.reason, !record.available);
+};
 el('wav').onchange = async event => {
   const file = event.target.files[0]; if (!file) return;
   el('setup').disabled = true;
+  el('recording').value = '';
+  showRecording('');
+  count();
   try {
     if (file.size > catalog.users.max_wav_bytes) throw new Error('WAV 超出该输入通道的大小限制');
     const info = await request('recordings', {method: 'POST', headers: {'Content-Type': 'audio/wav'}, body: file});
     if (!catalog.recordings.some(r => r.id === info.id)) catalog.recordings.push(info);
-    recordings(info.id); count(); status(info.available ? '已保存录音种子。' : info.reason, !info.available);
-  } catch (err) { status(err.message, true); }
-  finally { event.target.value = ''; el('setup').disabled = false; }
+    recordings(info.id); status(info.available ? '已保存录音种子。' : info.reason, !info.available);
+  } catch (err) { status(err.message + '。请重新选择录音种子或上传有效 WAV。', true); }
+  finally { event.target.value = ''; el('setup').disabled = false; count(); }
 };
 window.onhashchange = () => {
   if (location.hash.startsWith('#run=')) readRun(location.hash.slice(5));

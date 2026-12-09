@@ -6,7 +6,7 @@ from hashlib import sha256
 from io import BytesIO
 
 from ..__main__ import compact
-from ..audio.config import ROLES, read_config, validate_config
+from ..audio.config import ASSISTANT_ID_ERROR, ASSISTANT_ID_PATTERN, ROLES, read_config, validate_config
 from ..audio.fixtures import FIXTURES
 from ..audio.pcm import read_wav
 from ..tasks import service as tasks
@@ -15,6 +15,7 @@ from ..users.runtime import recording_info
 from ..users.spec import AUDIO_ASSISTANTS, AUDIO_DIR, MAX_WAV_BYTES, VERSION, user_catalog, validate_user
 
 MAX_ARMS = 8
+DUPLICATE_ASSISTANT_ID = "同批助手的 id 必须唯一"
 FIXTURE = AUDIO_DIR / "set-temperature.wav"
 CREDENTIAL = re.compile(
     r"\b(?:sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,}|"
@@ -48,6 +49,8 @@ def catalog(store, providers=None):
         if "available" not in item:
             recordings[index], _ = recording(store.wav(item["id"]), "upload")
     return {"max_arms": MAX_ARMS, "audio_scene": AUDIO_SCENE, "tasks": task_catalog["examples"],
+            "assistant_ids": {"pattern": ASSISTANT_ID_PATTERN, "format_error": ASSISTANT_ID_ERROR,
+                              "duplicate_error": DUPLICATE_ASSISTANT_ID},
             "text_assistants": task_catalog["assistant_presets"], "default_persona": task_catalog["default_persona"],
             "adapters": {role: list(options) for role, options in FIXTURES.items()},
             "audio_presets": {name: read_config(AUDIO_DIR / (name + ".json")) for name in AUDIO_ASSISTANTS},
@@ -162,7 +165,7 @@ def prepare(request, store, providers):
         raise ValueError("场景需要选择 task 或 audio")
     arms = [resolve_assistant(a, family) for a in assistants]
     if len({a["id"] for a in arms}) != len(arms):
-        raise ValueError("同批助手的 id 必须唯一")
+        raise ValueError(DUPLICATE_ASSISTANT_ID)
     if len({tasks.fingerprint(v) for v in inputs}) != len(inputs):
         raise ValueError("存在重复的输入条件")
     recordings = {}

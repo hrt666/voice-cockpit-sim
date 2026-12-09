@@ -6,6 +6,8 @@ import re
 from ..__main__ import reject_constant
 from .fixtures import FIXTURES
 
+ASSISTANT_ID_PATTERN = r"[a-z0-9][a-z0-9_-]{0,63}"
+ASSISTANT_ID_ERROR = "id 需要 1 至 64 个小写字母、数字、连字符或下划线，以字母或数字开始"
 ROLES = {"cascade": ("asr", "llm", "tts"), "native": ("a2a",)}
 
 
@@ -30,8 +32,8 @@ def validate_config(config):
     if type(config.get("version")) is not int or config["version"] != 1:
         raise ValueError("配置需要 version 1")
     name = config.get("id")
-    if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
-        raise ValueError("id 需要 1 至 64 个小写字母、数字、连字符或下划线，以字母或数字开始")
+    if not isinstance(name, str) or not re.fullmatch(ASSISTANT_ID_PATTERN, name):
+        raise ValueError(ASSISTANT_ID_ERROR)
     mode = config.get("mode")
     if not isinstance(mode, str) or mode not in ROLES:
         raise ValueError("mode 须为 cascade 或 native")

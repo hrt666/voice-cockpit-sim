@@ -47,13 +47,27 @@ def run(page, expected):
     return rows
 
 
+def expect_blocked_run(page, posts):
+    button = page.get_by_role("button", name="运行实验", exact=True)
+    expect(button).to_be_disabled()
+    before_posts = len(posts)
+    before_rows = page.locator("#history button").count()
+    button.click(force=True)
+    with page.expect_response(lambda r: r.request.method == "GET" and r.url.endswith("/api/experiments/runs")) as wait:
+        page.get_by_role("button", name="刷新", exact=True).click()
+    assert len(wait.value.json()["runs"]) == before_rows
+    assert len(posts) == before_posts, "An invalid form posted an experiment"
+
+
 def check(browser, folder):
     page = browser.new_page(locale="zh-CN", viewport={"width": 1280, "height": 900})
     ui = page.locator
-    errors, remote = [], []
+    errors, remote, run_posts = [], [], []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     with serve(folder) as url:
         def local(route):
+            if route.request.method == "POST" and route.request.url == url + "/api/experiments/runs":
+                run_posts.append(route.request.url)
             if route.request.url.startswith(url + "/"):
                 route.continue_()
             else:
@@ -90,7 +104,41 @@ def check(browser, folder):
 
         page.get_by_label("助手类型").nth(1).select_option("cascade")
         page.get_by_label("TTS · 输出音频").nth(1).select_option("fixture.high-tone")
+        before_edit = len(run_posts)
+        ids = page.get_by_label("配置标识")
+        ids.nth(0).fill("voice-tone-ab")
+        ids.nth(1).fill("voice-tone-ab")
+        expect(ui("#assistant-error")).to_contain_text("同批助手的 id 必须唯一")
+        expect(ids.nth(0)).to_have_attribute("aria-invalid", "true")
+        expect(ids.nth(1)).to_have_attribute("aria-invalid", "true")
+        expect_blocked_run(page, run_posts)
+        for invalid in ("", "Invalid", "-invalid", "a" * 65):
+            ids.nth(1).fill(invalid)
+            expect(ui("#assistant-error")).to_contain_text("1 至 64")
+            expect(ui("#run")).to_be_disabled()
+        ids.nth(1).fill("voice-tone-high")
+        expect(ui("#assistant-error")).to_be_empty()
+        expect(ui("#run")).to_be_enabled()
+        assert len(run_posts) == before_edit
+        corrected = run(page, 2)
+        assert len(run_posts) == before_edit + 1
+        assert [r["assistant"] for r in corrected] == ["voice-tone-ab", "voice-tone-high"]
+
+        previous = ui("#recording").input_value()
+        ui("#wav").set_input_files({"name": "corrupt.wav", "mimeType": "audio/wav", "buffer": b"RIFFbroken!"})
+        expect(ui("#status")).to_contain_text("无效的 PCM WAV")
+        expect(ui("#status")).to_contain_text("请重新选择录音种子")
+        expect(ui("#recording")).to_have_value("")
+        expect(ui("#wav-digest")).to_be_empty()
+        expect_blocked_run(page, run_posts)
+        assert len(run_posts) == before_edit + 1
+        ui("#recording").select_option(previous)
+        expect(ui("#run")).to_be_enabled()
+        before_retry = len(run_posts)
         only_tts = run(page, 2)
+        assert len(run_posts) == before_retry + 1
+        assert only_tts[0]["batch_id"] != corrected[0]["batch_id"]
+        assert all(r["input"]["recording_id"] == previous for r in only_tts)
         ui("#batch-rows button").nth(1).click()
         expect(ui("#identity")).to_contain_text(only_tts[1]["run_id"])
         high = download(page, folder)
@@ -122,7 +170,11 @@ def check(browser, folder):
         expect(ui("#fixed-input")).to_be_hidden()
         ui("#seeds").fill("7, 11")
         page.get_by_role("button", name="添加对照助手").click()
+        page.get_by_label("文本助手").nth(1).select_option("outdoors")
+        expect(ui("#assistant-error")).to_contain_text("同批助手的 id 必须唯一")
+        expect_blocked_run(page, run_posts)
         page.get_by_label("文本助手").nth(1).select_option("no-help")
+        expect(ui("#assistant-error")).to_be_empty()
         text_rows = run(page, 4)
         assert [row["task"] for row in text_rows] == ["passed", "unfulfilled", "passed", "unfulfilled"]
         dynamic = download(page, folder)
@@ -187,6 +239,7 @@ def check(browser, folder):
     print(f"Chromium {browser.version} · 固定 WAV {cascade['run_id']} / {native['run_id']}；单独换 TTS 输出摘要不同。")
     print("错听和仅确认导致任务未完成，未知 WAV 禁止运行，空 TTS 失败保留真实设温。两种子 × 两助手四组。")
     print(f"模块 4 录音、动态条件夹具 {selected['run_id']}、真人输入 {human['run_id']} 均从工作台带入；重启后报告逐字段相同。")
+    print("同批标识冲突和损坏 WAV 均阻止提交，运行数保持不变。更正标识并重选原录音后只提交一次矩阵。")
     print("1280px、390px 无横向溢出，无外连或页面错误。")
     page.close()
 

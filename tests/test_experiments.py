@@ -120,6 +120,21 @@ class ExperimentTests(unittest.TestCase):
         self.assertFalse(self.http("runs")[1]["runs"])
         self.assertNotIn(b"secret-test-value", Path(self.tmp.name, "experiments.sqlite3").read_bytes())
 
+    def test_assistant_id_rules_in_catalog_match_run_api(self):
+        rules = self.http("catalog")[1]["assistant_ids"]
+        req = audio_request()
+        for invalid in ("", "Invalid", "-bad", "a" * 65):
+            with self.subTest(invalid=invalid):
+                self.assertNotRegex(invalid, "^(?:" + rules["pattern"] + ")$")
+                req["assistants"][0]["id"] = invalid
+                self.assertEqual(self.http("runs", req), (400, {"error": rules["format_error"]}))
+        for arm in req["assistants"]:
+            arm["id"] = "voice-tone-ab"
+        self.assertEqual(self.http("runs", req), (400, {"error": rules["duplicate_error"]}))
+        self.assertEqual(self.http("runs")[1]["runs"], [])
+        req["assistants"][1]["id"] = "7_" + "a" * 62
+        self.assertEqual(len(self.reports(req)), 2)
+
     def test_request_retry_is_idempotent_and_conflicting_reuse_is_rejected(self):
         req = audio_request()
         with ThreadPoolExecutor(max_workers=4) as pool:
