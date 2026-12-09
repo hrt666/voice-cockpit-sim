@@ -94,6 +94,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local():
             return
+        if self.path == "/api/replay/interaction":
+            return replay.evaluate_file(self)
         if self.path.startswith("/api/experiments/"):
             return experiment_http.post(self)
         if self.path not in ("/api/action", "/api/tasks/validate", "/api/tasks/run",
