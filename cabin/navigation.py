@@ -77,16 +77,16 @@ def initial():
             "rerouted": False, "distance_m": 0, "eta_min": 0, "tolls": False}
 
 
-def _place(poi_id):
-    if not isinstance(poi_id, str) or poi_id not in PLACES:
+def _place(poi_id, places):
+    if not isinstance(poi_id, str) or poi_id not in places:
         raise DomainError("unknown_poi", "地点或入口编号不存在。")
-    return PLACES[poi_id]
+    return places[poi_id]
 
 
-def _details(poi_id):
-    name, address, category, _, _, parent = _place(poi_id)
+def _details(poi_id, places):
+    name, address, category, _, _, parent = _place(poi_id, places)
     return {"id": poi_id, "name": name, "address": address, "category": category,
-            "parent_id": parent, "entrances": [key for key, row in PLACES.items() if row[5] == poi_id]}
+            "parent_id": parent, "entrances": [key for key, row in places.items() if row[5] == poi_id]}
 
 
 def _require_trip(trip):
@@ -94,25 +94,25 @@ def _require_trip(trip):
         raise DomainError("no_active_trip", "请先开始导航。")
 
 
-def _validate_route(trip):
-    _place(trip["destination"])
+def _validate_route(trip, places):
+    _place(trip["destination"], places)
     if trip["preference"] not in PREFERENCES:
         raise DomainError("invalid_args", "无效路线偏好。")
     stops = trip["stops"]
     if not isinstance(stops, list) or len(stops) > MAX_STOPS:
         raise DomainError("invalid_args", "途经点必须是最多八个地点的列表。")
     for poi_id in stops:
-        _place(poi_id)
+        _place(poi_id, places)
     if len(set(stops)) != len(stops) or trip["destination"] in stops:
         raise DomainError("duplicate_place", "途经点不能重复或与终点相同。")
 
 
-def _path(trip):
+def _path(trip, places):
     """Generate an orthogonal polyline through the ordered stops and destination."""
     offset = ROADS[trip["preference"]][0] + (400 if trip["rerouted"] else 0)
     points = [(0, 0)]
     for idx, poi_id in enumerate([*trip["stops"], trip["destination"]]):
-        x, y = _place(poi_id)[3:5]
+        x, y = _place(poi_id, places)[3:5]
         start_x, start_y = points[-1]
         side = 1 if x >= start_x else -1
         lane = x + side * (offset if idx == 0 else 0)
@@ -124,18 +124,18 @@ def _distance(a, b):
     return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
 
-def _estimate(trip):
-    _validate_route(trip)
-    points = _path(trip)
+def _estimate(trip, places):
+    _validate_route(trip, places)
+    points = _path(trip, places)
     metres = sum(_distance(a, b) for a, b in zip(points, points[1:]))
     _, speed, tolls = ROADS[trip["preference"]]
     trip.update(distance_m=metres, eta_min=ceil(metres / speed), tolls=tolls)
     return trip
 
 
-def _plan(args):
+def _plan(args, places=PLACES):
     return _estimate({**initial(), "status": "active", "destination": args["destination"],
-                      "stops": deepcopy(args.get("stops", [])), "preference": args.get("preference", "fastest")})
+                      "stops": deepcopy(args.get("stops", [])), "preference": args.get("preference", "fastest")}, places)
 
 
 def _distance_to_path(x, y, path):
@@ -147,7 +147,7 @@ def _distance_to_path(x, y, path):
     )
 
 
-def _search(op, args, trip):
+def _search(op, args, trip, places):
     query = args.get("query", "")
     if not isinstance(query, str):
         raise DomainError("invalid_args", "查询词必须是文本。")
@@ -155,15 +155,15 @@ def _search(op, args, trip):
     path = None
     if op == "poi.along_route":
         _require_trip(trip)
-        path = _path(trip)
+        path = _path(trip, places)
     matches = []
-    for key, (name, address, category, x, y, _) in PLACES.items():
+    for key, (name, address, category, x, y, _) in places.items():
         if not any(term in s.casefold() for s in (key, name, address, category)):
             continue
         distance = _distance_to_path(x, y, path) if path else _distance((0, 0), (x, y))
         if (path and distance > 500) or (op == "poi.nearby" and distance > 3000):
             continue
-        matches.append({**_details(key), "distance_m": distance})
+        matches.append({**_details(key, places), "distance_m": distance})
     matches.sort(key=lambda item: (item["distance_m"], item["id"]))
     reference = "route" if path else "vehicle"
     return {"matches": matches, "distance_from": reference}
@@ -177,7 +177,7 @@ def _index(args, count, inserting=False):
     return index
 
 
-def _edit(op, args, current):
+def _edit(op, args, current, places):
     trip = deepcopy(current)
     stops = trip["stops"]
     if op == "trip.replace_destination":
@@ -199,7 +199,7 @@ def _edit(op, args, current):
         trip["preference"] = args["preference"]
     elif op == "trip.reroute":
         trip["rerouted"] = True
-    return _estimate(trip)
+    return _estimate(trip, places)
 
 
 def legacy_sync(changes, state):
@@ -229,18 +229,26 @@ def resolve(op, args, state, seat, profile):
         return {}, deepcopy(current)
     if profile == "basic" and op not in ("trip.pause", "trip.resume", "trip.cancel"):
         raise DomainError("offline", "基础配置模拟地图服务离线。")
+    places = PLACES
+    if profile == "journey":
+        from .journey.fixtures import PLACES as journey_places
+        places = journey_places
     if op == "poi.details":
-        return {}, _details(args["poi_id"])
+        result = _details(args["poi_id"], places)
+        if profile == "journey":
+            from .journey.fixtures import GUIDE
+            result.update(GUIDE.get(args["poi_id"], {}))
+        return {}, result
     if op.startswith("poi."):
-        return {}, _search(op, args, current)
+        return {}, _search(op, args, current, places)
     if op == "trip.preview":
-        selected = {**_plan(args), "status": "preview"}
-        options = [_estimate({**deepcopy(selected), "preference": pref}) for pref in PREFERENCES]
+        selected = {**_plan(args, places), "status": "preview"}
+        options = [_estimate({**deepcopy(selected), "preference": pref}, places) for pref in PREFERENCES]
         return {}, {"selected": selected, "alternatives": options}
     if op == "trip.start":
         if current["status"] != "idle":
             raise DomainError("trip_exists", "已有行程；修改终点请使用更换终点操作。")
-        trip = _plan(args)
+        trip = _plan(args, places)
     else:
         _require_trip(current)
         if op == "trip.cancel":
@@ -251,6 +259,6 @@ def resolve(op, args, state, seat, profile):
                 raise DomainError("invalid_trip_state", "当前导航状态不允许该操作。")
             trip = {**deepcopy(current), "status": target}
         else:
-            trip = _edit(op, args, current)
+            trip = _edit(op, args, current, places)
     changes = {"trip": trip, "navigation": {"destination": trip["destination"]}}
     return changes, deepcopy(trip)

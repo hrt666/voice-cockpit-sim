@@ -96,6 +96,8 @@ def build_parser():
         prog="python -m cabin", description="离线车机模拟器 · 状态、工具与可重放事件"
     )
     subs = parser.add_subparsers(dest="command", required=True, title="命令")
+    from .journey.cli import add_arguments
+    add_arguments(subs.add_parser("journey", help="动态乘员与车载助手的多轮旅程"))
     demo = subs.add_parser("demo", help="运行内置演示，显示工具返回与评测日志")
     demo.add_argument("scenario", choices=DEMO_TITLES, help="导航改口 / 双区空调 / 超时重试")
     script = subs.add_parser("run", help="按顺序执行 UTF-8 JSONL 动作脚本")
@@ -114,6 +116,9 @@ def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        if args.command == "journey":
+            from .journey.cli import run_cli
+            return run_cli(args)
         if args.command == "demo":
             from .scenarios import SCENARIOS
 

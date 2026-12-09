@@ -200,7 +200,7 @@ class Engine:
         if op == "tool":
             checked_text(action["name"], "name")
         elif op == "session":
-            if self._log_version == 1 or self.sequence or action["profile"] not in ("standard", "basic") or action["seat"] not in ("driver", "passenger", "unknown"):
+            if self._log_version == 1 or self.sequence or action["profile"] not in ("standard", "basic", "journey") or action["seat"] not in ("driver", "passenger", "unknown"):
                 raise ValueError("session 仅用于第一条环境输入，需给出有效配置与座位")
         elif op == "route_candidates":
             batch = action["batch"]
