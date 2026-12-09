@@ -24,6 +24,7 @@ ENDINGS = {"arrived": "抵达已确认的地点", "paused": "在经停处暂停"
            "settled": "驻车需求已处理"}
 POLICIES = {
     "outing": {"label": "开放出游", "phases": list(PHASES), "endings": ["arrived", "paused", "deferred"]},
+    "interaction": {"label": "并行任务与打断", "phases": [], "endings": ["completed"]},
     "cabin": {"label": "驻车等候", "phases": ["climate", "music", "phone"], "endings": ["settled"]},
 }
 WRITES = {"trip.start": "直接启动导航", "trip.select_alternative": "提交候选路线",
@@ -81,8 +82,12 @@ def field_value(value, spec, path):
 
 
 def validate(script):
-    object_fields(script, ("version", "id", "title", "environment", "passenger", "events",
-                           "optional_phases", "success", "forbid_commits", "max_turns"), "剧本")
+    fields = ["version", "id", "title", "environment", "passenger", "events",
+              "optional_phases", "success", "forbid_commits", "max_turns"]
+    has_interaction = isinstance(script, dict) and "interaction" in script
+    if has_interaction:
+        fields.append("interaction")
+    object_fields(script, fields, "剧本")
     choice(script["version"], [VERSION], "version")
     identifier(script["id"], "id")
     string(script["title"], "title", 80)
@@ -96,6 +101,13 @@ def validate(script):
     passenger = script["passenger"]
     object_fields(passenger, ("policy", "goal", "private_constraints"), "passenger")
     choice(passenger["policy"], POLICIES, "passenger.policy")
+    if has_interaction != (passenger["policy"] == "interaction"):
+        raise ValueError("interaction 与 passenger.policy 的交互策略必须配套")
+    if has_interaction:
+        if script["events"] or script["forbid_commits"]:
+            raise ValueError("交互剧本使用 interaction.intents[].when 和 interaction.forbidden 设置窗口和禁做")
+        from .interaction import validate_interaction
+        validate_interaction(script["interaction"])
     string(passenger["goal"], "passenger.goal")
     constraints = passenger["private_constraints"]
     if not isinstance(constraints, str) or len(constraints) > 2000:

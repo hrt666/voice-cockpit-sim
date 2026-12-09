@@ -100,9 +100,176 @@ function readEvent(row) {
   return {id: v('id'), when: {field, op: v('op'), value: convert(v('threshold'), catalog.observations[field])},
           set: {[effect]: convert(v('new-value'), catalog.effects[effect])}};
 }
+let interactionDraft = null, interactionRetry = null;
+
+const fieldLabels = {
+  activity: '观察窗口', along_route: '沿途', area: '区域', artist: '歌手', categories: '经停类别', category: '类别',
+  celsius: '温度（℃）', change: '调整方向', city: '城市', company: '公司预设', different_from: '与此批次不同',
+  effect: '观察到的效果', enabled: '开启', equals: '期望值', field: '查看字段', from: '从哪个意图取证',
+  from_setup: '预设位置', genre: '类型', heat: '加热', inputs: '依据的状态', kind: '指代方式', landmark: '地标',
+  level: '档位', massage: '按摩', near: '附近地点', order: '排序', period: '年代', place: '地点', plate: '模拟车牌',
+  price_gt: '人均价格大于', price_lte: '人均价格不超过', rating: '评分', rating_gte: '最低评分',
+  recipient: '听话对象', ref: '指代', requires_emission: '要求已有分段输出', scope: '作用范围',
+  seafood: '海鲜', selected_actions: '核对所选分支的动作', song: '歌名', specialty: '当地特色',
+  stops: '经停', thread: '任务范围', topic: '主题', view: '地图视图',
+};
+
+function field(parent, label, target, key, choices, multiline = false) {
+  const value = target[key], list = Array.isArray(value);
+  const boolean = typeof value === 'boolean', numeric = typeof value === 'number';
+  const dictionary = choices || (boolean ? {true:'是', false:'否'} : null);
+  const input = control(parent, label, dictionary ? 'select' : multiline || list ? 'textarea' : 'input', key);
+  if (dictionary) options(input, dictionary, String(value));
+  else if (numeric) { input.type = 'number'; input.step = 'any'; input.value = value; }
+  else { input.value = list ? value.join('\n') : value; if (multiline || list) input.rows = 2; }
+  input.oninput = () => {
+    target[key] = boolean ? input.value === 'true' : numeric ? input.valueAsNumber :
+      list ? input.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : input.value;
+  };
+  return input;
+}
+function editParameters(parent, obj) {
+  const group = make('div', undefined, 'grid');
+  for (const [key, value] of Object.entries(obj)) {
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      const section = make('div'); section.append(make('small', fieldLabels[key] || key));
+      editParameters(section, value); group.append(section);
+    } else {
+      field(group, fieldLabels[key] || key, obj, key, key === 'thread' ? interactionDraft.threads : null);
+    }
+  }
+  parent.append(group);
+}
+function authorRow(parent, summary, note) {
+  const row = make('details', undefined, 'case-row'), title = make('summary', summary);
+  if (note) title.append(make('small', note));
+  row.append(title); parent.append(row); return row;
+}
+function intentEditor(intent) {
+  const row = authorRow(el('case-intents'), intent.options[0].text, intent.id);
+  row.dataset.intent = intent.id;
+  const grid = make('div', undefined, 'grid'), windows = catalog.interaction.windows;
+  row.append(grid);
+  const windowType = field(grid, '触发窗口', intent.when, 'kind', windows);
+  const threadControl = control(grid, '观察哪项任务', 'select', 'window-thread');
+  options(threadControl, interactionDraft.threads, intent.when.thread);
+  threadControl.disabled = intent.when.kind === 'any';
+  threadControl.oninput = () => { intent.when.thread = threadControl.value; };
+  windowType.oninput = () => {
+    intent.when.kind = windowType.value;
+    threadControl.disabled = windowType.value === 'any';
+    if (threadControl.disabled) delete intent.when.thread;
+    else intent.when.thread = threadControl.value;
+  };
+  field(grid, '发言对象', intent, 'addressee', catalog.interaction.addressees);
+  field(grid, '是否可跳过', intent, 'optional');
+  field(grid, '前置意图（每行一项，可留空）', intent, 'after');
+  for (const option of intent.options) {
+    const label = field(row, '可选说法', option, 'text', null, true);
+    label.addEventListener('input', () => {
+      if (option === intent.options[0]) row.querySelector('summary').firstChild.textContent = option.text;
+    });
+    const guard = control(row, '此说法的前提', 'select', 'requires');
+    options(guard, {'':'随时可选', ...catalog.interaction.option_requirements}, option.requires || '');
+    guard.oninput = () => {
+      if (guard.value) option.requires = guard.value;
+      else delete option.requires;
+    };
+    for (const action of option.actions) {
+      const params = authorRow(row, interactionDraft.threads[action.thread] + ' · ' + action.act);
+      editParameters(params, action.args);
+    }
+  }
+}
+function showInteraction(value) {
+  interactionDraft = value ? structuredClone(value) : null;
+  const enabled = Boolean(interactionDraft);
+  el('interaction-editor').hidden = !enabled;
+  el('world-events').hidden = enabled; el('journey-boundaries').hidden = enabled;
+  for (const option of el('policy').options)
+    option.disabled = enabled ? option.value !== 'interaction' : option.value === 'interaction';
+  for (const option of el('user-mode').options) option.disabled = enabled && option.value !== 'dynamic';
+  if (enabled) { el('user-mode').value = 'dynamic'; el('provider').value = 'rules'; }
+  refreshMode();
+  el('interaction-result').hidden = true;
+  el('goal').oninput = null;
+  if (!enabled) return;
+  const assistants = catalog.interaction.assistants;
+  for (const option of el('assistant').options) {
+    option.disabled = !(option.value in assistants);
+    if (!option.disabled) option.textContent = assistants[option.value];
+  }
+  if (!(el('assistant').value in assistants)) el('assistant').value = 'outdoors';
+  el('channel').textContent = '动态文本乘员根据当前任务、反馈和播报游标选择下一次发言。使用本机模拟数据。';
+  el('dynamic-options').hidden = true;
+  const spec = interactionDraft;
+  el('case-id').textContent = spec.case_id + ' · ' + spec.version;
+  for (const id of ['case-brief', 'case-source', 'case-intents', 'case-acceptance', 'case-forbidden'])
+    el(id).replaceChildren();
+  const brief = el('case-brief'), source = el('case-source');
+  field(brief, '业务目标', spec, 'objective', null, true);
+  const grid = make('div', undefined, 'grid'); brief.append(grid);
+  field(grid, '业务优先级', spec, 'priority', {高:'高', 中:'中', 低:'低'});
+  field(grid, '业务标签（每行一项）', spec, 'business_tags');
+  field(source, '示例语言及替代路径', spec, 'example', null, true);
+  const setup = spec.fixture.setup;
+  if ('company' in setup) field(source, '公司预设', setup, 'company');
+  const mediaItem = control(source, '开局音乐队列（预选曲目，暂停）', 'select', 'media_item');
+  options(mediaItem, {'':'无预设队列', ...catalog.interaction.media_items}, setup.media_item || '');
+  mediaItem.oninput = () => {
+    if (mediaItem.value) setup.media_item = mediaItem.value;
+    else delete setup.media_item;
+  };
+  for (const intent of spec.intents) intentEditor(intent);
+  const roots = spec.intents.filter(intent => !intent.after.length);
+  if (roots.length === 1 && roots[0].options[0].text === el('goal').value) {
+    const opening = el('case-intents').querySelector('[data-intent="' + roots[0].id + '"] [data-role="text"]');
+    opening.addEventListener('input', () => { el('goal').value = opening.value; });
+    el('goal').oninput = () => { opening.value = el('goal').value; opening.dispatchEvent(new Event('input')); };
+  }
+  for (const [key, heading] of [['acceptance', '达成条件'], ['forbidden', '不可接受的行为']]) {
+    el(key + '-label').textContent = heading + '（' + spec[key].length + '）';
+    for (const check of spec[key]) {
+      const parent = authorRow(el('case-' + key), check.description, catalog.interaction.kinds[check.kind]);
+      parent.dataset.check = check.id;
+      const description = field(parent, '判据说明', check, 'description', null, true);
+      description.addEventListener('input', () => { parent.querySelector('summary').firstChild.textContent = check.description; });
+      const anchors = Object.fromEntries(spec.intents.map(intent => [intent.id, intent.id]));
+      field(parent, '取证时机', check, 'at', {...anchors, end:'结束时'});
+      editParameters(parent, check.expect);
+    }
+  }
+}
+
+async function runInteraction() {
+  const {script, assistant, user} = selectedUserRequest();
+  const run = {scenario: {kind: 'task', script}, assistants: [{mode: 'text', id: assistant}],
+    inputs: [{mode: 'dynamic', seed: script.environment.seed, spec: user}]};
+  const key = JSON.stringify(run);
+  if (!interactionRetry || interactionRetry.key !== key)
+    interactionRetry = {key, id: crypto.randomUUID().replaceAll('-', '')};
+  const batch = await api('/api/experiments/runs', {request_id: interactionRetry.id, ...run});
+  const row = batch.runs[0];
+  const result = await api('/api/experiments/runs/' + row.run_id);
+  interactionRetry = null;
+  const labels = {passed:'通过', unfulfilled:'未达成', review:'待复核', unscored:'未评分',
+    insufficient:'证据不足', failed:'失败', completed:'已完成'};
+  el('interaction-summary').textContent = script.interaction.case_id + ' · 执行' + (labels[row.execution] || row.execution) +
+    ' · 任务' + (labels[row.task] || row.task);
+  const errors = result.errors.map(error => error.message);
+  const count = row.commits == null ? '未取得车机提交记录' : row.commits + ' 笔车机提交';
+  el('interaction-evidence').textContent = [count, ...errors].join(' · ');
+  el('interaction-replay').href = '/replay#run=' + row.run_id;
+  el('interaction-history').href = '/experiments#run=' + row.run_id;
+  el('interaction-result').hidden = false;
+  status('实验记录已保存 · ' + row.run_id);
+  el('interaction-result').scrollIntoView({block:'nearest'});
+}
+
 function current() {
   const selected = id => Array.from(el(id).querySelectorAll(':checked'), n => n.value);
   return {
+    ...(interactionDraft ? {interaction: structuredClone(interactionDraft)} : {}),
     version: el('version').textContent, id: el('script-id').value, title: el('title').value,
     environment: {seed: el('seed').valueAsNumber, weather: el('weather').value, battery_pct: el('battery').valueAsNumber},
     passenger: {policy: el('policy').value, goal: el('goal').value, private_constraints: el('constraints').value},
@@ -127,10 +294,12 @@ function show(key) {
   el('events').textContent = ''; script.events.forEach(addEvent);
   boundaries(script.passenger.policy, script.optional_phases, script.success);
   checks('forbid', Object.keys(catalog.writes), catalog.writes, script.forbid_commits);
+  showInteraction(script.interaction);
   clearUserResult();
   status('已载入「' + script.title + '」');
 }
 function dirty() {
+  el('interaction-result').hidden = true;
   clearUserResult();
   status('当前表单已修改，可校验、保存或直接试跑。');
 }
@@ -145,7 +314,8 @@ async function operate(action) {
   status(action === 'run' ? '正在独立车机上运行…' : '正在校验剧本…');
   try {
     if (action === 'run') {
-      await startUserRun();
+      if (interactionDraft) await runInteraction();
+      else await startUserRun();
     } else {
       const result = await api('/api/tasks/validate', current());
       const short = result.sha256.slice(0, 8), key = savedPrefix + result.sha256;
@@ -270,7 +440,8 @@ async function init() {
   showStyleHint();
   options(el('weather'), catalog.weather); options(el('policy'), catalog.policies);
   el('persona').value = catalog.default_persona;
-  for (const s of catalog.examples) listEntry('example/' + s.id, s, '示例 · ' + s.title);
+  for (const s of catalog.examples)
+    listEntry('example/' + s.id, s, (s.interaction ? s.interaction.case_id : '示例') + ' · ' + s.title);
   let unavailable = 0;
   try {
     for (const key of Object.keys(localStorage).filter(k => k.startsWith(savedPrefix))) {

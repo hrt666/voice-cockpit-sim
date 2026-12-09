@@ -41,10 +41,16 @@ class PresetAssistant(LocalAssistant):
 
 
 def catalog():
-    return {"examples": [read_script(path) for path in sorted(EXAMPLES.glob("*.json"), reverse=True)],
+    from .interaction import ADDRESSEES, ASSISTANTS, KINDS, OPTION_REQUIREMENTS, WINDOWS, media_items
+    examples = [read_script(path) for path in EXAMPLES.glob("*.json")]
+    # Keep the original default and group numbered interaction cases in ascending order.
+    examples.sort(key=lambda script: (script["id"] != "weekend-open", "interaction" in script, script["id"]))
+    return {"examples": examples, "interaction": {"windows": WINDOWS, "addressees": ADDRESSEES,
+                                                  "kinds": KINDS, "assistants": ASSISTANTS,
+                                                  "option_requirements": OPTION_REQUIREMENTS, "media_items": media_items()},
             "assistant_presets": PRESETS, "default_persona": DEFAULT_PERSONA,
             "observations": OBSERVATIONS, "operators": OPERATORS, "effects": EFFECTS,
-            "policies": POLICIES, "phases": PHASES, "endings": ENDINGS, "writes": WRITES, "weather": WEATHER}
+            "policies": POLICIES, "phases": PHASES, "endings": {**ENDINGS, "completed": "交互任务完成"}, "writes": WRITES, "weather": WEATHER}
 
 
 def fingerprint(script):
@@ -54,6 +60,8 @@ def fingerprint(script):
 
 def rule_passenger(script, preferences):
     spec = script["passenger"]
+    if spec["policy"] == "interaction":
+        raise ValueError("此剧本需要并发交互运行器，请从任务剧本页运行并查看实验记录")
     passenger_type = LocalPassenger if spec["policy"] == "outing" else ParkedPassenger
     return passenger_type(spec["goal"], preferences, private_constraints=spec["private_constraints"],
                           phases=script["optional_phases"])
@@ -63,6 +71,8 @@ def run_task(script, *, assistant="outdoors", persona=DEFAULT_PERSONA, adapter=N
              passenger=None, source="agent_user", observer=None):
     """Validate authoring input before creating a fresh world and invoking either agent."""
     script = deepcopy(validate(script))
+    if "interaction" in script:
+        raise ValueError("交互剧本应通过实验运行服务执行，请从任务剧本页运行")
     if passenger is None or persona is not None:
         string(persona, "persona")
     if adapter is None:
