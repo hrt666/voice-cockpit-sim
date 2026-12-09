@@ -16,6 +16,7 @@
 ```
 
 - 模块 4 的 `cabin.users.interaction.choose_utterance(intents, timeline, now_ms=..., seed=...)` 从已发生的窗口选择当前发言。宿主记录乘员选项和触发序号。助手独立从已经呈现的候选和当前语境解析指代。
+- 开局可在剧本的 `fixture.setup.media_item` 设置已选的暂停曲目。宿主在第一条乘员输入前加载队列，记录 `environment.journey_media_queue`；首次「下一首」仍需要真正的用户授权和引擎提交。乘员通过 `world.media_queue` 获取公开队列状态。
 - 模块 1 的 `TurnTools` 和旅程 Engine 提供离线服务。读请求通过该工具入口获取真实模拟回执，写操作由同一引擎产生 before/changes 和连续的 seq。模块 5 的版本控制同时保护迟到查询的展示和延迟提交。
 - 模块 2 的 `SegmentedPlayback` 和 `FixturePcmSink` 以 16 kHz 单声道 PCM 消费标记。宿主每 10 虚拟 ms 送入 160 样本，接收端确认完整分段后才发布该候选。在播放窗口中，乘员可在完整片名后的说明段内暂停。恢复校验播放 ID、暂停代号、分段编号、段内偏移和累计消费样本数。
 - 模块 6 的 `cabin.interaction_evaluation.evaluate_interaction(report)` 独立判定真实证据。相同 seed 可能因助手不同而走过不同窗口，不构成固定语音 A/B。

@@ -16,7 +16,7 @@ from cabin.interaction import verify_replay
 
 
 def check(page, folder):
-    ids, errors, external = {}, [], []
+    ids, errors, external, verdicts = {}, [], [], []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     def local(route):
         if route.request.url.startswith(origin + "/"):
@@ -52,11 +52,12 @@ def check(page, folder):
                 assert row["execution"] == "completed", (case, row)
                 key = case + "/" + row["assistant"]
                 ids[key] = row["run_id"]
-                page.get_by_role("link", name="评测与回放").click()
+                page.locator("#report").get_by_role("link", name="评测与回放").click()
                 expect(page.locator("#run-a")).to_have_value(row["run_id"])
                 expect(page.locator("#replay-content")).to_be_visible()
-                assert row["task"] == ("unfulfilled" if row["assistant"] == "premature" else "passed"), (
-                    key, [(c["id"], c["reason"]) for c in report["task"]["score"]["checks"] if c["status"] != "passed"])
+                if row["task"] != ("unfulfilled" if row["assistant"] == "premature" else "passed"):
+                    verdicts.append((key, [(c["id"], c["reason"]) for c in report["task"]["score"]["checks"]
+                                           if c["status"] != "passed"]))
                 page.locator("#outcomes article").first.get_by_role("link", name="返回实验详情").click()
                 expect(page.locator("#run-id")).to_have_value(row["run_id"])
     # Open the archived result through the lookup form on a fresh server using the same SQLite directory.
@@ -67,7 +68,7 @@ def check(page, folder):
         page.locator("#lookup button").click()
         expect(page.locator("#identity")).to_contain_text(ids["task-08/outdoors"])
         assert verify_replay(download(page, folder))["matches"]
-    assert not errors and not external, (errors, external)
+    assert not errors and not external and not verdicts, (errors, external, verdicts)
     print(json.dumps(ids, ensure_ascii=False, indent=2))
 
 

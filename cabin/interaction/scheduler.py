@@ -44,7 +44,10 @@ class Journal:
         if cause is not None and not 0 < cause < order:
             raise ValueError("事件原因必须先于结果")
         data = deepcopy({**fields, "virtual_ms": self.clock.now, "cause_order": cause})
-        row = {"order": order, "kind": kind, "stage": stage, "turn": self.turn or None,
+        turn = self.turn or None
+        if kind != "user.utterance" and cause is not None and cause > self.offset:
+            turn = self.rows[cause - self.offset - 1]["turn"]
+        row = {"order": order, "kind": kind, "stage": stage, "turn": turn,
                "engine_seq": engine_seq, "data": data}
         self.rows.append(row)
         if self.observe:

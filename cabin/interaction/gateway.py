@@ -50,14 +50,16 @@ def answer(text):
 class Gateway:
     """The reference assistant may use current input, confirmed receipts, and delivered segments."""
 
-    def __init__(self):
+    def __init__(self, company):
         self.pages = {}
+        self.company = "公司" if company == "模拟公司位置" else company
 
     def perform(self, act, args, reference, call):
         if act in ("route.navigate", "route.restore"):
             target = reference
             if not target and args.get("place"):
-                matches = call("poi.search", {"query": args["place"]})["matches"]
+                place = self.company if args["place"] == "公司" and self.company else args["place"]
+                matches = call("poi.search", {"query": place})["matches"]
                 if matches:
                     target = matches[0]["id"]
             if not target:

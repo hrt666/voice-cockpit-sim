@@ -8,6 +8,17 @@ from .scheduler import Clock, Journal, Tasks
 from .speech import Output
 
 
+VISIBLE = {
+    "interaction.started", "user.utterance", "task.pending", "task.completed", "task.cancelled",
+    "speech.started", "speech.segment", "speech.interrupted", "speech.resumed", "speech.finished", "world.media_queue",
+}
+PUBLIC_FIELDS = {
+    "virtual_ms", "cause_order", "step_id", "text", "addressee", "option_index", "reference_orders",
+    "scope", "task_id", "revision", "playback_id", "ordinal", "item_id", "start_sample", "end_sample",
+    "remaining_samples", "cursor", "observation", "available", "media_queue",
+}
+
+
 class Session:
     def __init__(self, script, user, preset, observe, offset):
         if preset not in PRESETS or user.get("mode") != "dynamic" or user.get("provider", "rules") != "rules":
@@ -18,8 +29,13 @@ class Session:
         self.tasks = Tasks(self.clock, self.journal)
         self.speech = Output(self.clock, self.journal)
         self.engine = TaskWorld(script["environment"], script["events"]).engine
+        setup = script["interaction"].get("fixture", {}).get("setup", {})
+        if setup.get("media_item"):
+            self.engine.apply({"op": "journey_media_queue", "item_id": setup["media_item"]})
         self.initial = self.engine.inspect()["state"]
-        self.assistant = Assistant(self.engine, self.tasks, self.speech, self.journal, preset)
+        self.assistant = Assistant(self.engine, self.tasks, self.speech, self.journal, preset,
+                                   company=setup.get("company"))
+        self.passenger_timeline = []
         self.goals = script["interaction"]["intents"]
         self.by_id = {g["id"]: g for g in self.goals}
         self.spoken = {}
@@ -28,6 +44,16 @@ class Session:
         self.barge_due = None
 
     def observe(self, row):
+        kind, data = row["kind"], row["data"]
+        if kind in VISIBLE:
+            self.passenger_timeline.append({"kind": kind, "order": row["order"],
+                                            "data": {k: deepcopy(v) for k, v in data.items() if k in PUBLIC_FIELDS}})
+        if kind == "tool.commit" and "player" in data["changes"]:
+            item = data["changes"]["player"]["item_id"]
+            self.passenger_timeline.append({"kind": kind, "order": row["order"],
+                                            "data": {"virtual_ms": self.clock.now,
+                                                     "changes": {"player": {"item_id": item}}}})
+            self.journal.emit("world.media_queue", row["order"], item_id=item, available=item is not None)
         if row["kind"] == "task.pending":
             self.started_by[row["order"]] = row["data"]["cause_order"]
         if not self.probe_due and len(self.spoken) < self.script["max_turns"]:
@@ -57,7 +83,7 @@ class Session:
             return
         eligible = [g for g in self.goals if self.ready(g)]
         seed = self.script["environment"]["seed"]
-        move = choose_utterance(eligible, self.journal.rows, now_ms=self.clock.now, seed=seed)
+        move = choose_utterance(eligible, self.passenger_timeline, now_ms=self.clock.now, seed=seed)
         if not move:
             return
         goal = self.by_id[move["step_id"]]
@@ -89,7 +115,11 @@ class Session:
     def run(self):
         self.journal.on_event = self.observe
         start = self.journal.emit("interaction.started", mode="synthetic_deterministic", clock="virtual_ms",
-                                  speech_source="synthetic_marker_pcm", physical_playback_measured=False)
+                                  speech_source="synthetic_marker_pcm", physical_playback_measured=False,
+                                  media_queue=self.initial.get("player", {}).get("item_id"),
+                                  setup=deepcopy(self.script["interaction"].get("fixture", {}).get("setup", {})))
+        item = self.initial.get("player", {}).get("item_id")
+        self.journal.emit("world.media_queue", start, available=item is not None, item_id=item)
         self.clock.drain()
         self.journal.on_event = None
         missing = [g["id"] for g in self.goals if g["id"] not in self.spoken and not g["optional"]]
@@ -118,6 +148,10 @@ def verify_replay(report):
     if not rows:
         return {"matches": False, "reason": "缺少交互事件"}
     config = report["config"]
+    if "config_sha256" in report:
+        from ..tasks.service import fingerprint
+        if fingerprint(config) != report["config_sha256"]:
+            return {"matches": False, "field": "config_sha256"}
     replay = run_interaction(config["scenario"]["script"], user=config["user"]["spec"],
                              assistant=config["assistant"]["id"], offset=rows[0]["order"] - 1)
     for actual, expected in zip(replay["timeline"], rows):

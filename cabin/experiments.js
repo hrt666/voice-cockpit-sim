@@ -251,7 +251,15 @@ async function readRun(id) {
     const candidates = r.timeline.filter(e => e.kind === 'candidates.published').flatMap(e => e.data.items);
     const ids = Object.values(finished?.data.visible_candidates || {}).flat();
     el('current-candidates').hidden = !ids.length;
-    el('candidate-list').replaceChildren(...ids.map(id => make('li', (candidates.find(c => c.id === id)?.name || id) + ' · ' + id)));
+    el('candidate-list').replaceChildren(...ids.map(id => {
+      const c = candidates.findLast(item => item.id === id) || {};
+      const fields = [c.name || id, id];
+      if (c.rating != null) fields.push('评分 ' + c.rating);
+      if (c.price_per_person != null) fields.push('人均 ' + c.price_per_person + ' 元');
+      if (c.exit_distance_m != null) fields.push('距出口 ' + c.exit_distance_m + ' 米');
+      if (c.local_specialty) fields.push('当地特色');
+      return make('li', fields.join(' · '));
+    }));
     el('recording-info').replaceChildren(make('pre', json(r.recording)), ...r.missing_data.map(m => make('p', m.field + ' · ' + m.reason, 'hint')));
     el('snapshot').textContent = json({config_sha256: r.config_sha256, config: r.config, task: r.task});
     status('已打开运行 ' + id + '。');

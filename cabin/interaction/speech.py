@@ -40,7 +40,8 @@ class Output:
         segments = []
         for n, part in enumerate(parts):
             marker = tone(10 + sha256(part["text"].encode()).digest()[0] % 48)
-            segments.append(Segment(f"{key}-{n + 1}", marker[:640], part.get("item_id")))
+            pcm = (marker * ((640 + len(marker) - 1) // len(marker)))[:640]
+            segments.append(Segment(f"{key}-{n + 1}", pcm, part.get("item_id")))
         sink = FixturePcmSink()
         player = SegmentedPlayback(key, segments, sink, observe=self._observe)
         s = Speech(key, scope, step, parts, player, sink, cause)

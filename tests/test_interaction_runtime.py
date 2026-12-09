@@ -46,6 +46,31 @@ class InteractionTests(unittest.TestCase):
         result["config"] = {"user": {"spec": spec}, "assistant": {"id": assistant}, "scenario": {"script": script}}
         return result
 
+    def test_passenger_observes_consumed_items_and_queue_but_never_unpublished_results(self):
+        from cabin.interaction.runtime import Session
+        script = json.loads((EXAMPLES / "task-04.json").read_text())
+        session = Session(script, {"mode": "dynamic"}, "outdoors", None, 0)
+        session.run()
+        self.assertIn("task.result_ready", {r["kind"] for r in session.journal.rows})
+        for row in session.passenger_timeline:
+            self.assertNotIn(row["kind"], {"task.result_ready", "task.result_received", "candidates.published"})
+            self.assertFalse({"result", "args", "acceptance", "forbidden", "setup"} & row["data"].keys())
+        movie = self.report(8)
+        turn = next(e for e in movie["timeline"] if e["kind"] == "user.utterance" and
+                    e["data"]["step_id"] == "this-film")
+        self.assertNotIn("from", turn["data"]["actions"][0]["args"]["ref"])
+
+    def test_preloaded_music_is_paused_and_next_produces_a_user_commit(self):
+        result = self.report(1)
+        self.assertEqual(result["initial_state"]["player"]["item_id"], "tao_simple")
+        self.assertFalse(result["initial_state"]["media"]["playing"])
+        initial = [e for e in result["engine_events"] if e["kind"] == "environment.journey_media_queue"]
+        self.assertEqual(len(initial), 1)
+        self.assertNotIn("media.play", [c["name"] for c in result["commits"]])
+        next_commit, = [c for c in result["commits"] if c["name"] == "media.next"]
+        self.assertEqual(next_commit["before"]["player"]["item_id"], "tao_simple")
+        self.assertEqual(next_commit["changes"]["player"]["item_id"], "tao_friend")
+
     def test_late_payload_cannot_replace_filtered_candidates(self):
         result = self.report(4)
         rows = result["timeline"]
@@ -87,7 +112,11 @@ class InteractionTests(unittest.TestCase):
         before = [e for e in heard if e["order"] < user["order"] and e["data"]["item_id"]]
         self.assertEqual([e["order"] for e in before], [reference["data"]["segment_order"]])
         self.assertEqual(before[0]["data"]["item_id"], reference["data"]["item_id"])
-        self.assertGreater(pause["data"]["cursor"]["sample_offset"], 0)
+        self.assertEqual(pause["data"]["cursor"]["sample_offset"], 160)
+        self.assertEqual(pause["data"]["cursor"]["consumed_samples"], 480)
+        self.assertIsNone(heard[1]["data"]["item_id"])  # Partially heard introduction still belongs to film A.
+        self.assertGreater(heard[1]["order"], resume["order"])
+        self.assertEqual(heard[2]["data"]["ordinal"], 3)
         self.assertEqual(pause["data"]["cursor"], resume["data"]["cursor"])
         self.assertLess(user["order"], pause["order"])
         self.assertTrue(all(e["order"] < pause["order"] or e["order"] > resume["order"] for e in heard))

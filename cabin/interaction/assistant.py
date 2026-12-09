@@ -28,14 +28,13 @@ def public_actions(actions):
 
 
 class Assistant:
-    def __init__(self, engine, tasks, speech, journal, preset):
+    def __init__(self, engine, tasks, speech, journal, preset, *, company=None):
         self.engine, self.tasks, self.speech, self.journal = engine, tasks, speech, journal
         self.preset = preset
-        self.gateway = Gateway()
+        self.gateway = Gateway(company)
         self.filters = {}
         self.last_asked = self.last_destination = None
         self.commits = []
-        self.errors = []
 
     def shown(self, scope):
         heard = [s for s in self.speech.heard if s["scope"] == scope]
@@ -152,7 +151,7 @@ class Assistant:
             self.speech.say(scope, step, parts, arrived)
             return result
         along_pending_route = ("沿途" in args.get("area", "") and
-                               self.engine.inspect()["state"]["trip"]["status"] == "idle")
+                               any(j["operation"] == "route.navigate" for j in self.tasks.pending()))
         self.tasks.submit(task_id, scope, act, args, delay, cause, complete,
                           fetch=fetch if key == "search" else None,
                           fetch_delay=delay if along_pending_route else 0)
