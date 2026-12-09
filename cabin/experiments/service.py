@@ -121,6 +121,36 @@ def execute_text(report, trace, providers):
                           score=score)
 
 
+def execute_interaction(report, trace):
+    from ..interaction import run_interaction
+
+    config = report["config"]
+    report["execution"]["runner"] = "cabin.interaction.run_interaction"
+    report["task"]["source"] = "evaluate_interaction"
+    missing(report, "recording.input", "乘员发言由结构化意图夹具产生，没有输入录音")
+    missing(report, "recording.output", "合成标记 PCM 的分段消费与游标记录在时间线中")
+    missing(report, "acoustic_latency_ms", "虚拟时钟和内存接收端未测量麦克风或扬声器延迟")
+
+    def observe(row):
+        trace.add(row["kind"], row["stage"], row["data"], turn=row["turn"], seq=row["engine_seq"])
+
+    outcome = run_interaction(config["scenario"]["script"], user=config["user"]["spec"],
+                              assistant=config["assistant"]["id"], observe=observe,
+                              offset=len(trace.rows), collect=report.update)
+    if outcome["unmet_steps"]:
+        missing(report, "interaction.steps", "未出现可执行窗口：" + "、".join(outcome["unmet_steps"]))
+    try:
+        from ..interaction_evaluation import evaluate_interaction
+    except ModuleNotFoundError as exc:
+        if exc.name != "cabin.interaction_evaluation":
+            raise
+        missing(report, "task.verdict", "当前 checkout 尚未包含交互评测模块")
+        return
+    score = evaluate_interaction(report)
+    statuses = {"passed": "passed", "failed": "unfulfilled", "insufficient": "review"}
+    report["task"].update(status=statuses[score["status"]], score=score)
+
+
 def guarded_provider(provider):
     def decide(context):
         item = provider.decide(context)
@@ -153,6 +183,8 @@ def execute(config, pcm, batch_id, providers):
     try:
         if audio:
             execute_audio(report, pcm, trace)
+        elif "interaction" in (config["scenario"].get("script") or {}):
+            execute_interaction(report, trace)
         else:
             execute_text(report, trace, providers)
     except Exception as exc:

@@ -1,39 +1,43 @@
-# 交互运行时合同
+# 交互实验运行台
 
-模块 5 从 `04fbf38` 增量开发。交互模式使用离线服务、虚拟时间和合成播报。已有文本旅程和固定 WAV 路径各自保留。以下字段用于模块间对接；实验执行以保存的真实事件为准。
+从工作台首页打开「任务剧本工作台」，选 TASK-01 至 TASK-08、动态用户和助手，再点「带入实验运行台」。在实验页可以添加对照助手或更换种子。打开已保存的 run ID 即可查看实际车机提交、有效候选、完整阶段时间线与「评测与回放」。交互模式使用结构化意图夹具、合成标记 PCM、内存接收端和离线服务。候选姓名、餐厅、天气和交通规则均来自模拟资料。
 
-## 输入
+## 输入与模块分工
 
-外层是模块 3 的 `cabin.task.v1`；可选的 `interaction` 描述乘员刺激和触发窗口。最小表示如下。脚本可以另带验收目标，调度器不读取判分预期。
+模块 3 提供八份带可选 `interaction` 的 `cabin.task.v1` 剧本。调度器读取 `interaction.intents`。时间窗口、目标前序和验收要求分别由乘员、宿主、评测器持有。助手每次收到当前话语、指向对象、已选意图槽位和公开观测。私有 `after`、`when`、`ref.from`、`acceptance`、`forbidden` 和未来目标不会进入助手决策。
+
+同一份电影剧本中的两个意图如下，完整文件在 `examples/tasks/task-08.json`。
 
 ```json
-{
-  "version": "cabin.interaction.v1",
-  "steps": [
-    {"id":"ask","when":{"kind":"start"},"text":"推荐几部高分科幻电影","intent":"movie.search"},
-    {"id":"ask_plot","when":{"kind":"speech.segment","scope":"movies","ordinal":1},"text":"这个片子讲了什么？","intent":"movie.detail"},
-    {"id":"resume","when":{"kind":"after","step":"ask_plot"},"text":"继续听","intent":"speech.resume"}
-  ]
-}
+[
+  {"id":"movies","after":[],"when":{"kind":"any"},"optional":false,"addressee":"assistant","options":[{"text":"推荐一些最近几年评分高的科幻电影","actions":[{"thread":"movies","act":"movie.recommend","args":{"genre":"科幻","period":"最近几年","rating":"高分"}}]}]},
+  {"id":"this-film","after":["movies"],"when":{"kind":"playback_active","thread":"movies"},"optional":false,"addressee":"assistant","options":[{"text":"这个片子大概讲了啥？","actions":[{"thread":"details","act":"movie.detail","args":{"field":"synopsis","ref":{"kind":"heard_current","from":"movies"}}}]}]}
+]
 ```
 
-每步提供唯一 id、用户文本、语义意图，以及可选的 slots、addressee 和 trigger。上例的触发字段是 `when`。支持首步 `start`、上一次输入已处理 `after`、`task.pending`、`task.completed` 与 `speech.segment`。窗口可按 scope、revision、ordinal（从 1 开始）以及虚拟偏移 `delay_ms` 筛选。相同逻辑任务重发时 task_id 不变，revision 单调增加。步骤按作者顺序消费；互相独立的用例允许任意一种有效的输入交错。支持模块 3 的目录规范在边界做一次规范化。
+- 模块 4 的 `cabin.users.interaction.choose_utterance(intents, timeline, now_ms=..., seed=...)` 从已发生的窗口选择当前发言。宿主记录乘员选项和触发序号。助手独立从已经呈现的候选和当前语境解析指代。
+- 模块 1 的 `TurnTools` 和旅程 Engine 提供离线服务。读请求通过该工具入口获取真实模拟回执，写操作由同一引擎产生 before/changes 和连续的 seq。模块 5 的版本控制同时保护迟到查询的展示和延迟提交。
+- 模块 2 的 `SegmentedPlayback` 和 `FixturePcmSink` 以 16 kHz 单声道 PCM 消费标记。宿主每 10 虚拟 ms 送入 160 样本，接收端确认完整分段后才发布该候选。在播放窗口中，乘员可在完整片名后的说明段内暂停。恢复校验播放 ID、暂停代号、分段编号、段内偏移和累计消费样本数。
+- 模块 6 的 `cabin.interaction_evaluation.evaluate_interaction(report)` 独立判定真实证据。相同 seed 可能因助手不同而走过不同窗口，不构成固定语音 A/B。
 
-模块 4 在当前可观察窗口产生乘员输入。只有当前步及已经发生的观测进入用户策略；被测助手只接收已产生的乘员输入和公开状态，不能读取未来语句、期望答案、测试断言。输入可带结构化意图/槽位，报告标明合成来源。模块 1 提供离线服务及提交，模块 2 提供有序合成播报分段和停止/恢复游标。模块 5 连接这些接口，不向其他模块文件写入业务实现。
+## 执行与报告
 
-## 时钟和报告
+Python 入口为 `cabin.interaction.run_interaction(script, user=spec, assistant="outdoors")`。工作台向 `POST /api/experiments/runs` 提交常规场景和用户配置。每个实验臂各自产生不可变的 `cabin.experiment-run.v1`，可用 `GET /api/experiments/runs/<run_id>` 重开。录音字段明确记录缺失。声学延迟、真实模型、麦克风、VAD、真实语音识别和真实车控均不在本次观测范围内。
 
-`cabin.interaction.run_interaction(...)` 按确定性虚拟毫秒调度。异步服务按请求版本排队，到期处理时重新核对版本和状态。取消只作用于命中的任务和版本。每次旧请求到期均留下 stale 记录，提交只发生在接受当代结果之后。分段从播放适配器交付后才能写入可指代历史。伪造未来条目、错范围取消和抢先提交可构成失败对照。
+交互时间线沿用 order、kind、stage、turn、elapsed_ms、engine_seq 和 data。elapsed_ms 记录宿主耗时，data.virtual_ms 是虚拟时间，data.cause_order 指向先前事件的绝对 order。
 
-在 `cabin.experiment-run.v1.timeline[]` 的标准 order/kind/stage/turn/elapsed_ms/engine_seq/data 上，交互行 `data.virtual_ms` 是虚拟时刻，`data.cause_order` 指向引发它的更早的时间线序号。原有 `elapsed_ms` 仍是宿主耗时。运行输出按事件类型包含：
-
-| kind | data 的关联字段 |
+| kind | 核对内容 |
 | --- | --- |
-| user.utterance | step_id, text, intent, slots, addressee, source, trigger_order, pending, playback |
-| task.pending / task.cancelled / task.completed / task.stale / task.status | task_id, scope, revision, request_id；stale 另记 current_revision、reason |
-| tool.commit | task_id, revision, request_id, operation, args, 模拟服务提交回执 |
-| speech.started / speech.segment / speech.interrupted / speech.resumed / speech.finished | playback_id, scope；交付分段另有 ordinal、item_id、text；打断/恢复另有 cursor |
-| reference.resolved / reference.unresolved | step_id, item_id, playback_id, segment_order；未解析则记录 reason |
-| interaction.finished | 已实际处理及未触发的输入，提交账本的完整性 |
+| user.utterance | step_id、选项、话语、addressee、trigger_order、乘员已呈现引用、输入时仍在途的请求与已消费的播放游标 |
+| task.pending / task.cancelled / task.status | task_id、范围、revision、request_id、触发输入与当前状态 |
+| task.result_ready / task.result_received | 离线服务对该代查询的实际结果、生成与延迟交付时刻 |
+| task.accepted / task.completed | 当代有效请求与其执行结果 |
+| task.stale / candidates.published | 旧代返回的实际 payload、拒绝原因、拒绝时仍有效的 ID 列表；只有 accepted 请求可以发布列表 |
+| tool.request / tool.receipt / tool.commit | 来源、操作、参数、服务回执及能回查 Engine 的 seq |
+| playback.* / speech.* | 原始适配器 ACK；speech.segment、interrupted 及 resumed 的 adapter_order 能定位原始 ACK 和 PCM 游标 |
+| reference.resolved / reference.unresolved | 所指条目、来源播放流、实际分段序号及未解析原因 |
+| interaction.finished | 实际触发的输入、未触发的必需输入、最终候选、任务与账本完整性 |
 
-模块 6 的 `cabin.interaction_evaluation.evaluate_interaction(report)` 是评测入口。模块 5 可在集成分支将原始报告传给它并保存判定。模块 5 不按剧本产生成功判分。所有模拟记录按原 sequence 持久化，重开实验无需重跑。虚拟播放时间不提供声学延迟。
+实验页中的「运行结束时的有效候选」从最终接受的列表读取。展开阶段时间线可分别查看旧请求的返回值与发布时间。TASK-02 将符合条件的农家乐作为候选展示，充电咨询保留现有路线和经停。TASK-04 在新条件生效后再交付旧查询，晚到的结果仍可核对。TASK-07 和 TASK-08 选择「越界取消 / 引用未播项」即可执行对照助手，分别看到错误的空调提交和未来候选绑定。
+
+使用 `cabin.interaction.verify_replay(report)` 可从保存的配置重新执行并逐项比对虚拟事件、车机初/终态、提交账本和引擎事件。运行 ID、创建时间和宿主实耗不参与确定性比较。浏览器回归为 `python tests/browser_interaction_runner.py --chromium /path/to/chromium`。
