@@ -71,6 +71,21 @@ class InteractionTests(unittest.TestCase):
         self.assertEqual(next_commit["before"]["player"]["item_id"], "tao_simple")
         self.assertEqual(next_commit["changes"]["player"]["item_id"], "tao_friend")
 
+    def test_overview_and_zoom_are_separate_pending_commands(self):
+        script = json.loads((EXAMPLES / "task-01.json").read_text())
+        script["environment"]["seed"] = 15
+        for preset in ("tao_simple", None):
+            with self.subTest(preset=preset):
+                setup = script["interaction"]["fixture"]["setup"]
+                if preset:
+                    setup["media_item"] = preset
+                else:
+                    setup.pop("media_item", None)
+                run = run_interaction(script, user={"mode": "dynamic"})
+                maps = [c for c in run["commits"] if c["name"].startswith("map.")]
+                self.assertEqual([c["name"] for c in maps], ["map.set_view", "map.zoom"])
+                self.assertEqual(run["final_state"]["map_view"], {"mode": "overview", "zoom": 13})
+
     def test_late_payload_cannot_replace_filtered_candidates(self):
         result = self.report(4)
         rows = result["timeline"]

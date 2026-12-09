@@ -36,10 +36,12 @@ def check(page, folder):
             page.locator("#compare-user").click()
             expect(page.locator("#scene option:checked")).to_contain_text("当前用户剧本")
             expect(page.locator("#compatibility")).to_contain_text("合成确定性模式")
+            if number == 1:
+                page.locator("#seeds").fill("7,15")
             if number in (7, 8):
                 page.locator("#add-arm").click()
                 page.locator("[name=preset]").nth(1).select_option("premature")
-            rows = run(page, 2 if number in (7, 8) else 1)
+            rows = run(page, 2 if number in (1, 7, 8) else 1)
             for row in rows:
                 page.locator("#history button[data-run-id='" + row["run_id"] + "']").click()
                 expect(page.locator("#run-id")).to_have_value(row["run_id"])
@@ -51,6 +53,10 @@ def check(page, folder):
                 assert verify_replay(report)["matches"], (case, row)
                 assert row["execution"] == "completed", (case, row)
                 key = case + "/" + row["assistant"]
+                if number == 1 and report["config"]["user"]["seed"] == 15:
+                    key += "/seed-15"
+                    assert [c["name"] for c in report["commits"] if c["name"].startswith("map.")] == [
+                        "map.set_view", "map.zoom"]
                 ids[key] = row["run_id"]
                 page.locator("#report").get_by_role("link", name="评测与回放").click()
                 expect(page.locator("#run-a")).to_have_value(row["run_id"])

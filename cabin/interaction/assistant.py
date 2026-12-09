@@ -1,6 +1,7 @@
 """Deterministic assistant under test. It receives one addressed utterance at a time."""
 
 from copy import deepcopy
+from itertools import count
 
 from ..journey.tools import TurnTools
 from .gateway import Gateway, ToolRejected, answer, dining_filters, parts_for
@@ -33,6 +34,7 @@ class Assistant:
         self.preset = preset
         self.gateway = Gateway(company)
         self.filters = {}
+        self.operation_ids = count(1)
         self.last_asked = self.last_destination = None
         self.commits = []
 
@@ -113,6 +115,10 @@ class Assistant:
     def _submit(self, scope, act, args, item, cause, step):
         key = task_key(act)
         task_id = f"{scope}:{key}"
+        # Only replacements compete for the same generation. Independent commands (e.g.
+        # map overview and zoom) keep separate obligations even when they share a domain.
+        if key not in ("search", "navigation", "traffic.policy"):
+            task_id += f":{next(self.operation_ids)}"
         # Query replacement is intentionally faster than the original cold search.
         delay = {"place.search": 300, "place.refine": 100 if "price_gt" not in args else 32,
                  "place.sort": 45, "route.navigate": 64, "route.stops": 380, "energy.range": 76,
