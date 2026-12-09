@@ -249,9 +249,25 @@ function render(r) {
   timeline(r.turns); el('result').hidden = false;
 }
 
+function showStyleHint() {
+  const hint = el('dynamic-options').querySelector('.hint');
+  if (el('provider').value !== 'rules') {
+    hint.textContent = '风格原文会交给所选用户对端作为措辞参考。开场仍使用剧本目标。';
+    return;
+  }
+  const style = el('style').value;
+  const match = Object.entries(catalog.users.rule_style_keywords).find(([, words]) =>
+    words.some(word => style.includes(word)));
+  const result = match ? '当前匹配「' + match[0] + '」。' : '未匹配到风格，沿用自然措辞。';
+  hint.textContent = result + '规则按关键词识别礼貌、口语和简洁（如“说话短一点”），只调整后续轮次的措辞。';
+}
+
 async function init() {
   catalog = await api('/api/tasks');
   initUsers();
+  el('style').addEventListener('input', showStyleHint);
+  el('provider').addEventListener('change', showStyleHint);
+  showStyleHint();
   options(el('weather'), catalog.weather); options(el('policy'), catalog.policies);
   el('persona').value = catalog.default_persona;
   for (const s of catalog.examples) listEntry('example/' + s.id, s, '示例 · ' + s.title);

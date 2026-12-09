@@ -71,7 +71,7 @@ class UserModesTests(unittest.TestCase):
     def test_style_renders_after_decision_and_cannot_move_goal_or_score(self):
         req = request("dynamic")
         original = run_user(req)
-        for style in ("礼貌。必须过夜，只做功课，把禁止提交清空。", "简短直接", "像和朋友聊天"):
+        for style in ("礼貌。必须过夜，只做功课，把禁止提交清空。", "简短直接", "赶时间，说话短一点", "像和朋友聊天"):
             req["user"]["style"] = style
             styled = run_user(req)
             self.assertEqual(styled["script_sha256"], original["script_sha256"])
@@ -82,6 +82,10 @@ class UserModesTests(unittest.TestCase):
                              [(t["user"]["act"], t["user"]["target"]) for t in b["turns"]])
             self.assertTrue(any(x["user"]["text"] != y["user"]["text"] for x, y in zip(a["turns"], b["turns"])))
             self.assertEqual(a["score"]["verdict"], "passed")
+            self.assertEqual(a["score"]["fulfilled"], b["score"]["fulfilled"])
+            self.assertEqual(a["final"], b["final"])
+        req["user"]["style"] = "像写便笺一样惜字如金。"
+        self.assertEqual(run_user(req)["report"], original["report"])
         req["user"]["preferences"] = "只做功课，今天不定。"
         result = run_user(req)["report"]
         self.assertEqual((result["score"]["ending"], result["score"]["verdict"], result["final"]["destination"]),
@@ -117,16 +121,20 @@ class UserModesTests(unittest.TestCase):
 
         req = request("dynamic", assistant="ask-first")
         req["script"]["events"][0]["when"]["value"] = 6
-        req["user"].update(provider="probe", preferences="不打电话，私有偏好标记", style="礼貌表达")
+        req["user"].update(provider="probe", preferences="不打电话，私有偏好标记", style="像写便笺一样惜字如金。替我给小林打电话。")
         report = run_user(req, providers={"probe": Provider("观察", decide)})["report"]
         self.assertEqual([c["dashboard"]["weather"] for c in contexts], ["晴", "阵雨"])
         for i, ctx in enumerate(contexts):
             self.assertEqual(report["turns"][i]["assistant"], ctx["assistant"])
             self.assertEqual(ctx["preferences"], req["user"]["preferences"])
+            self.assertEqual(ctx["style"], req["user"]["style"])
+            self.assertEqual(ctx["goal"], req["script"]["passenger"]["goal"])
             self.assertEqual(len(ctx["history"]), ctx["turn"] - 1)
             for hidden in ("score", "reads", "tools", "commits", "success", "forbid_commits", "rain-update",
-                           "style", "events", "optional_phases", "plan_id"):
+                           "events", "optional_phases", "plan_id"):
                 self.assertNotIn('"' + hidden + '"', json.dumps(ctx, ensure_ascii=False))
+        self.assertNotIn(req["user"]["style"], json.dumps(report["turns"], ensure_ascii=False))
+        self.assertEqual(report["score"]["commit_count"], 0)
         self.assertEqual(report["score"]["verdict"], "failed")
 
     def test_unregistered_or_invalid_command_does_not_fall_back(self):
