@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
+from . import replay
 from .domain import POIS
 from .engine import Engine
 from .experiments import http as experiment_http
@@ -65,6 +66,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self._local():
+            return
+        if replay.get(self):
             return
         if self.path in experiment_http.ASSETS or self.path.startswith("/api/experiments/"):
             return experiment_http.get(self)
@@ -133,4 +136,3 @@ def serve(port=8765, *, user_config=None, runs_dir="runs"):
             server.serve_forever()
         except KeyboardInterrupt:
             pass
-

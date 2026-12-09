@@ -185,6 +185,7 @@ async function readRun(id) {
     const r = await request('runs/' + id);
     if (version !== opening) return;
     el('report').hidden = false; el('run-id').value = r.run_id;
+    el('open-replay').href = '/replay#run=' + r.run_id;
     el('download').href = '/api/experiments/runs/' + r.run_id;
     el('download').download = r.run_id + '.json';
     el('outcome').textContent = statusText[r.execution.status] + ' · ' + statusText[r.task.status];
