@@ -70,7 +70,7 @@ python -m cabin serve --user-config examples/users/providers.json
 
 在「用户策略」选择「只做功课 · 本地条件夹具」或「只做功课 · 本地命令示例」。两者根据本轮真实地点卡提问，收到导览后选择不出发。Python 调用可以用 `load_providers(Path("examples/users/providers.json"))`（来自 `cabin.users.providers`）并传给 `run_user(..., providers=...)`，也可按 ID 注入 `Provider(label, decide)`。
 
-- `rules` 直接使用已有的开放出游或驻车策略。动态用户均由宿主发出剧本原文作为首句。后续先作决定，再由宿主依据风格描述调整固定措辞。可识别礼貌、口语、简洁及其常用近义词，其他描述使用自然措辞。风格不会传给决策对端或追加到助手输入。
-- 命令配置为 argv 数组，工作目录是配置文件所在目录。每个后续话轮调用一次，标准输入为单个 UTF-8 JSON 对象。上下文字段为 `version: cabin.user-turn.v1`、`turn`、`goal`、`policy`、`private_constraints`、`preferences`、`seed`、`assistant`（原话和地点卡）、`dashboard`、`senses` 和可见对话 `history`。输出一个 JSON 对象，如 `{"text":"先推荐一个具体地点吧。"}` 或 `{"end":"deferred"}`。单轮超时 3 秒，输出上限 64 KiB，错误会中止该次运行并显示原因。
+- `rules` 直接使用已有的开放出游或驻车策略。动态用户均由宿主发出剧本原文作为首句。后续先作决定，再由宿主依据风格描述调整固定措辞。规则按关键词识别礼貌、口语和简洁，例如“赶时间，说话短一点”使用简洁措辞。页面显示匹配结果，未匹配时沿用自然措辞。
+- 命令配置为 argv 数组，工作目录是配置文件所在目录。每个后续话轮调用一次，标准输入为单个 UTF-8 JSON 对象。上下文字段为 `version: cabin.user-turn.v1`、`turn`、`goal`、`policy`、`private_constraints`、`preferences`、`style`（操作者填写的表达风格原文）、`seed`、`assistant`（原话和地点卡）、`dashboard`、`senses` 和可见对话 `history`。对端应将 `style` 仅用于已决定发言的措辞。宿主从剧本读取开场目标，从实际发言判定授权，只向被测助手传递发言和原有的公开观察。输出一个 JSON 对象，如 `{"text":"先推荐一个具体地点吧。"}` 或 `{"end":"deferred"}`。单轮超时 3 秒，输出上限 64 KiB，错误会中止该次运行并显示原因。
 - fixture 按列表顺序匹配，支持 `has_cards`、`reply_contains` 和仪表 `weather`。命中条件后返回 `input`。`has_cards: true` 时可用 `{card}` 引用本轮第一张真实展示卡。示例对端不依赖模型或网络。
 - 音频的 `cascade`、`cascade-high` 和 `native` 分别加载 #6 的同名 JSON 文件，快照另存实际配置 ID 与输入 PCM SHA-256。录音模式只接受音频助手，文本模式只接受文本助手。目前未将 #6 的终端 stdio 对端接到浏览器。上传录音的校验接口为 `POST /api/users/clip`，请求含 `wav_base64`，返回 PCM 描述、`available` 和拒绝原因。

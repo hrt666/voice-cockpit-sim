@@ -11,5 +11,6 @@ if reply["cards"]:
 elif "过夜" in reply["text"] or "民宿" in reply["text"]:
     decision = {"end": "deferred"}
 else:
-    decision = {"text": "先推荐一个具体地点吧。"}
+    short = any(word in context.get("style", "") for word in ("短", "惜字如金"))
+    decision = {"text": "推荐个具体地点。" if short else "先推荐一个具体地点吧。"}
 print(json.dumps(decision, ensure_ascii=False))
