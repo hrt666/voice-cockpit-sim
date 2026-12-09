@@ -7,6 +7,8 @@ from threading import Lock
 
 from .domain import POIS
 from .engine import Engine
+from .tasks import service as tasks
+from .tasks.schema import MAX_BYTES, object_fields, parse, validate
 
 
 class PanelServer(ThreadingHTTPServer):
@@ -39,7 +41,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(content)
 
@@ -59,6 +61,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/":
             self._send(200, self.server.html, "text/html; charset=utf-8")
+        elif self.path in ("/tasks", "/assets/tasks.js", "/assets/tasks.css"):
+            name, mime = {"/tasks": ("tasks.html", "text/html"), "/assets/tasks.js": ("tasks.js", "text/javascript"),
+                          "/assets/tasks.css": ("tasks.css", "text/css")}[self.path]
+            self._send(200, Path(__file__).with_name(name).read_bytes(), mime + "; charset=utf-8")
+        elif self.path == "/api/tasks":
+            self._send(200, tasks.catalog())
         elif self.path == "/api/panel":
             with self.server.lock:
                 panel = self.server.snapshot()
@@ -71,15 +79,23 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local():
             return
-        if self.path != "/api/action":
+        if self.path not in ("/api/action", "/api/tasks/validate", "/api/tasks/run"):
             return self._send(404, {"error": "路径不存在"})
         if self.headers.get_content_type() != "application/json":
             return self._send(415, {"error": "需要 application/json"})
         try:
             length = int(self.headers.get("Content-Length", ""))
-            if not 0 < length <= 16384:
-                return self._send(413, {"error": "动作长度须在 1–16384 字节内"})
-            action = json.loads(self.rfile.read(length).decode("utf-8"))
+            limit = 16384 if self.path == "/api/action" else MAX_BYTES
+            if not 0 < length <= limit:
+                return self._send(413, {"error": f"请求长度须在 1–{limit} 字节内"})
+            action = parse(self.rfile.read(length))
+            if self.path == "/api/tasks/validate":
+                script = validate(action)
+                return self._send(200, {"script": script, "sha256": tasks.fingerprint(script)})
+            if self.path == "/api/tasks/run":
+                object_fields(action, ("script", "assistant", "persona"), "运行配置")
+                _, report = tasks.run_task(**action)
+                return self._send(200, report)
             with self.server.lock:
                 reply = self.server.engine.apply(action)
                 panel = self.server.snapshot()
@@ -90,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(port=8765):
     with PanelServer(port) as server:
-        print(f"本地中控 http://127.0.0.1:{server.server_port}/  ·  Ctrl+C 退出", flush=True)
+        print(f"任务剧本 http://127.0.0.1:{server.server_port}/tasks  ·  座舱控制台 /  ·  Ctrl+C 退出", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

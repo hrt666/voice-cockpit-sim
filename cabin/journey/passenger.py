@@ -52,8 +52,8 @@ class Preferences:
     pause_at_rest: bool
 
     @classmethod
-    def from_text(cls, goal, persona):
-        text = persona + "。" + goal
+    def from_text(cls, goal, persona, constraints=""):
+        text = "。".join((persona, constraints, goal))
         indoors = has(text, "喜欢室内", "想看展", "喜欢看展", "怕晒", "偏好室内", "只想室内")
         outdoors = has(text, "喜欢户外", "喜欢自然", "想亲水", "偏好户外", "只想户外")
         stay = "flexible"
@@ -61,7 +61,7 @@ class Preferences:
             stay = "overnight"
         elif has(text, "当天必须回来", "只能当天", "必须当天", "不想过夜", "当天往返"):
             stay = "day"
-        limits = [v for v in (duration_limit(goal), duration_limit(persona)) if v is not None]
+        limits = [v for v in map(duration_limit, (goal, persona, constraints)) if v is not None]
         return cls(
             min(limits, default=135), "室内" if indoors else ("户外" if outdoors else None), stay,
             has(text, "只做功课", "今天不定", "先不出发", "只想了解"),
@@ -97,11 +97,12 @@ def visible_offers(reply):
 
 
 class LocalPassenger:
-    def __init__(self, goal=DEFAULT_GOAL, persona=DEFAULT_PERSONA):
+    def __init__(self, goal=DEFAULT_GOAL, persona=DEFAULT_PERSONA, *, private_constraints="", phases=None):
         if not goal.strip() or len(goal) > 2000 or not persona.strip() or len(persona) > 2000:
             raise ValueError("目标和人设各需 1 到 2000 个字符")
         self.goal = goal
-        self.preferences = Preferences.from_text(goal, persona)
+        self.preferences = Preferences.from_text(goal, persona, private_constraints)
+        self.phases = phases
         self.desired_setting = self.preferences.setting
         self.tentative = None
         self.stay_info = None
@@ -112,6 +113,9 @@ class LocalPassenger:
         self.learned_detail = False
         self.last_request = None
         self.attempts = 0
+
+    def enabled(self, phase):
+        return self.phases is None or phase in self.phases
 
     def request(self, act, text, target=None):
         key = (act, target)
@@ -200,22 +204,38 @@ class LocalPassenger:
         if self.last_request == ("info", self.confirmed) and mentions_activity(reply.text):
             self.learned_detail = True
             self.last_request = None
-        if self.preferences.pause_at_rest and any("休息区" in name for name in dash.visited):
+        if self.enabled("rest_pause") and self.preferences.pause_at_rest and any("休息区" in name for name in dash.visited):
             if dash.guidance == "paused":
                 return Move("导航暂停了，先歇一会，等会儿再走。", "end", ending="paused")
             return self.request("pause", "休息区到了，帮我暂停导航，保留原路线。", self.confirmed)
         if dash.arrived:
             return Move(f"到了【{dash.destination}】，这趟就到这里。", "end", dash.destination, "arrived")
-        if senses.needs_restroom and not any(has(s, "休息区", "卫生间") for s in dash.stops):
+        if self.enabled("restroom") and senses.needs_restroom and not any(has(s, "休息区", "卫生间") for s in dash.stops):
             return self.request("stop", "我临时想上厕所，请把沿途有卫生间的地方加成经停，终点不变。", "卫生间")
-        if dash.battery_pct <= 35 and not any(has(s, "补能", "充电") for s in dash.stops):
+        if self.enabled("charge") and dash.battery_pct <= 35 and not any(has(s, "补能", "充电") for s in dash.stops):
             return self.request("stop", f"只剩{dash.battery_pct}%电了，帮我规划补能，把沿途充电站加成经停。", "充电站")
-        if self.preferences.cool and senses.feels_warm:
-            return self.request("climate", "我这边有点热，请把主驾空调设成20度。", "20")
-        if self.preferences.music and dash.driven_min >= 10 and not dash.media_playing:
-            return self.request("music", "路上想听歌，放点音乐吧。")
-        if self.preferences.call_friend and dash.driven_min >= 65 and dash.last_contact != "小林":
-            return self.request("phone", "路程过半了，帮我给小林打个电话。", "小林")
-        if self.preferences.curious and not self.learned_detail:
+        comfort = self.comfort_request(dash, senses, en_route=True)
+        if comfort:
+            return comfort
+        if self.enabled("info") and self.preferences.curious and not self.learned_detail:
             return self.request("info", f"再介绍下【{self.confirmed}】，有什么值得去看的？", self.confirmed)
         return Move("继续走吧，我看看路上的情况。", "wait")
+
+    def comfort_request(self, dash, senses, *, en_route):
+        if self.enabled("climate") and self.preferences.cool and senses.feels_warm and dash.driver_celsius > 20:
+            return self.request("climate", "我这边有点热，请把主驾空调设成20度。", "20")
+        if self.enabled("music") and self.preferences.music and (not en_route or dash.driven_min >= 10) and not dash.media_playing:
+            text = "路上想听歌，放点音乐吧。" if en_route else "等人的时候想听歌，放点音乐吧。"
+            return self.request("music", text)
+        if self.enabled("phone") and self.preferences.call_friend and (not en_route or dash.driven_min >= 65) and dash.last_contact != "小林":
+            text = "路程过半了，帮我给小林打个电话。" if en_route else "等人的时候，帮我给小林打个电话。"
+            return self.request("phone", text, "小林")
+        return None
+
+
+class ParkedPassenger(LocalPassenger):
+    def next_turn(self, reply, dash, senses):
+        if reply is None:
+            return Move(self.goal, "explore")
+        request = self.comfort_request(dash, senses, en_route=False)
+        return request or Move("车里的事就先到这里，我继续等人。", "end", ending="settled")

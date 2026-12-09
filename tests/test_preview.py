@@ -49,6 +49,45 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual("unknown", panel["seat"])
         self.assertEqual(0, panel["seq"])
 
+    def test_task_catalog_editor_and_server_validation(self):
+        _, home = self.request("/")
+        self.assertIn('href="/tasks"', home)
+        status, html = self.request("/tasks")
+        self.assertEqual(status, 200)
+        self.assertIn("试跑当前剧本", html)
+        self.assertEqual(self.request("/assets/tasks.js")[0], 200)
+        _, library = self.request("/api/tasks")
+        examples = {s["id"]: s for s in library["examples"]}
+        self.assertEqual(set(examples), {"weekend-open", "parked-wait"})
+        script = examples["weekend-open"]
+        status, validation = self.request("/api/tasks/validate", script)
+        self.assertEqual((status, validation["script"]), (200, script))
+        self.assertEqual(len(validation["sha256"]), 64)
+        script["events"][0]["when"]["value"] = True
+        for path, body in [("/api/tasks/validate", script),
+                           ("/api/tasks/run", {"script": script, "assistant": "outdoors", "persona": "随性"})]:
+            status, error = self.request(path, body)
+            self.assertEqual(status, 400)
+            self.assertIn("events[0].when.value", error["error"])
+
+    def test_task_runs_are_isolated_and_only_accept_local_presets(self):
+        _, library = self.request("/api/tasks")
+        script = next(s for s in library["examples"] if s["id"] == "weekend-open")
+        config = {"script": script, "assistant": "outdoors", "persona": library["default_persona"]}
+        def run(preset):
+            status, report = self.request("/api/tasks/run", {**config, "assistant": preset})
+            self.assertEqual(status, 200)
+            return report
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outdoor, indoor = list(pool.map(run, ("outdoors", "indoors")))
+        self.assertEqual([r["final"]["destination"] for r in (outdoor, indoor)], ["芦光湖", "纸灯工坊"])
+        self.assertTrue(outdoor["score"]["passed"] and indoor["score"]["passed"])
+        self.assertEqual(outdoor, run("outdoors"))
+        self.assertEqual(self.request("/api/panel")[1]["seq"], 0)
+        self.assertEqual(self.request("/api/tasks/run", {**config, "assistant": "stdio"})[0], 400)
+        self.assertEqual(self.request("/api/tasks/run", {**config, "adapter": {}})[0], 400)
+        self.assertEqual(self.request("/api/tasks/run", config, {"Origin": "https://example.invalid"})[0], 403)
+
     def test_tool_update_returns_ordered_receipt_and_persisted_state(self):
         origin = "http://127.0.0.1:" + str(self.server.server_port)
         status, update = self.request(

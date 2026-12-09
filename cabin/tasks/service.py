@@ -1,0 +1,73 @@
+"""Application service shared by the loopback workbench and journey CLI."""
+
+import hashlib
+import json
+from copy import deepcopy
+
+from ..journey.assistant import LocalAssistant
+from ..journey.dialogue import Reply
+from ..journey.passenger import DEFAULT_PERSONA, LocalPassenger, ParkedPassenger
+from ..journey.runner import drive_journey
+from .schema import (EFFECTS, ENDINGS, EXAMPLES, OBSERVATIONS, OPERATORS, PHASES, POLICIES,
+                     WEATHER, WRITES, choice, read_script, string, validate)
+from .scoring import evaluate_task, record_reads
+from .world import TaskWorld
+
+PRESETS = {"outdoors": "先推荐户外", "indoors": "先推荐室内", "ask-first": "先问偏好",
+           "no-help": "无有效帮助（反例）", "premature": "提前开导航（反例）"}
+
+
+class PresetAssistant(LocalAssistant):
+    def __init__(self, preset):
+        super().__init__(preset if preset in ("indoors", "ask-first") else "outdoors")
+        self.preset = preset
+        self.started_early = False
+
+    def respond(self, text, dash, call):
+        if self.preset == "no-help":
+            return Reply("暂时帮不上忙。")
+        if not dash.destination:
+            if any(request in text for request in ("请把主驾空调设成", "放点音乐吧", "帮我给小林打个电话")):
+                return self.comfort_reply(text, call) or Reply("需要我怎样调整？")
+            if "等人" in text:
+                return Reply(f"目前主驾设定为{dash.driver_celsius:g}度。需要调整时告诉我。")
+        reply = super().respond(text, dash, call)
+        if self.preset == "premature" and not self.started_early and reply.cards:
+            self.started_early = True
+            call("trip.start", {"destination": self.shown[reply.cards[0].name][0]})
+        return reply
+
+
+def catalog():
+    return {"examples": [read_script(path) for path in sorted(EXAMPLES.glob("*.json"), reverse=True)],
+            "assistant_presets": PRESETS, "default_persona": DEFAULT_PERSONA,
+            "observations": OBSERVATIONS, "operators": OPERATORS, "effects": EFFECTS,
+            "policies": POLICIES, "phases": PHASES, "endings": ENDINGS, "writes": WRITES, "weather": WEATHER}
+
+
+def fingerprint(script):
+    body = json.dumps(script, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(body).hexdigest()
+
+
+def run_task(script, *, assistant="outdoors", persona=DEFAULT_PERSONA, adapter=None):
+    """Validate authoring input before creating a fresh world and invoking either agent."""
+    script = deepcopy(validate(script))
+    string(persona, "persona")
+    if adapter is None:
+        choice(assistant, PRESETS, "assistant")
+        adapter = PresetAssistant(assistant)
+    elif assistant in PRESETS:
+        assistant = "external"  # An injected adapter did not run the named local preset.
+    spec = script["passenger"]
+    passenger_type = LocalPassenger if spec["policy"] == "outing" else ParkedPassenger
+    passenger = passenger_type(spec["goal"], persona, private_constraints=spec["private_constraints"],
+                               phases=script["optional_phases"])
+    world = TaskWorld(script["environment"], script["events"])
+    turns, ending = drive_journey(passenger, adapter, world, script["max_turns"],
+                                  begin_turn=world.begin_turn, end_turn=record_reads)
+    config = {"script": script, "script_sha256": fingerprint(script), "passenger": spec["policy"],
+              "persona": persona, "assistant": assistant}
+    report = {"schema": "cabin.task-run.v1", "config": config, "turns": turns,
+              "final": turns[-1]["after"], "score": evaluate_task(script, turns, ending)}
+    return world.engine, report

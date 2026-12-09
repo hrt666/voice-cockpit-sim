@@ -12,7 +12,7 @@
 h1,h2,p{margin:0}h1{font-size:clamp(1.75rem,4vw,2.55rem);letter-spacing:-.055em;line-height:1.25}
 h2{font-size:1.05rem;letter-spacing:.02em}.hero,.group-head,.row,header aside{display:flex;align-items:center;gap:12px}
 .hero,.group-head{justify-content:space-between}.hero{padding-bottom:24px}.subtitle{color:var(--muted);font-size:.88rem;margin-top:6px}
-.signal{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:.78rem}.signal:before{content:"";width:8px;height:8px;border-radius:50%;background:#a5aba8}
+.workspace-link{color:var(--mint);text-underline-offset:4px;font-size:.88rem}.signal{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:.78rem}.signal:before{content:"";width:8px;height:8px;border-radius:50%;background:#a5aba8}
 .signal[data-on=true]:before{background:var(--mint)}.clock,code,.big,.log-time{font-variant-numeric:tabular-nums}
 .clock{color:var(--muted);font-size:.83rem}.clock b{color:#eff9f1;margin-left:3px}
 fieldset{border:0;padding:0;margin:0;min-width:0}button,input,select{font:inherit;color:inherit;min-height:39px;border-radius:7px}
@@ -45,7 +45,7 @@ label,.caption,.quiet{color:var(--muted);font-size:.85rem}.cards{display:grid;gr
 <main>
 <header class="hero">
   <div><h1>座舱控制台</h1><p class="subtitle">车载语音 Agent · 本地模拟器</p></div>
-  <aside><span id="signal" class="signal" role="status">正在连接</span><span class="clock">逻辑时钟 <b id="tick">—</b></span></aside>
+  <aside><a class="workspace-link" href="/tasks">任务剧本工作台</a><span id="signal" class="signal" role="status">正在连接</span><span class="clock">逻辑时钟 <b id="tick">—</b></span></aside>
 </header>
 <fieldset id="controls" disabled>
 <div class="toolbar">

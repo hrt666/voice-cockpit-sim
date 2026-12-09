@@ -5,7 +5,7 @@ import re
 import sys
 from dataclasses import asdict
 
-from .dialogue import Offer, Reply
+from .dialogue import Offer, Reply, guide_text
 
 
 class LocalAssistant:
@@ -77,9 +77,7 @@ class LocalAssistant:
             receipt = call("poi.details", {"poi_id": self.shown[name][0]})
             if receipt["status"] != "ok":
                 return self.after(receipt, "")
-            poi = receipt["result"]
-            stay = "附近有民宿，可以住一晚" if poi["lodging"] else "不提供过夜，适合当天往返"
-            return Reply(f"【{name}】{poi['detail']}{stay}。")
+            return Reply(guide_text(receipt["result"]))
         if dash.destination:
             if "卫生间" in text or "补能" in text or "充电站" in text:
                 kind = "卫生间" if "卫生间" in text else "充电站"
@@ -92,14 +90,17 @@ class LocalAssistant:
                     args["index"] = 0
                 receipt = call("trip.add_stop", args)
                 return self.after(receipt, f"已加入途经点【{place['name']}】，终点仍是【{dash.destination}】。")
-            if "空调" in text and "20度" in text:
-                return self.after(call("hvac.set_temperature", {"celsius": 20}), "主驾已调至20度。")
-            if "音乐" in text or "听歌" in text:
-                return self.after(call("media.set", {"playing": True}), "音乐已经播放。")
-            if "电话" in text and "小林" in text:
-                return self.after(call("phone.call", {"contact": "小林"}), "模拟电话已接通并结束。")
-            return Reply(f"继续前往【{dash.destination}】。")
+            return self.comfort_reply(text, call) or Reply(f"继续前往【{dash.destination}】。")
         return self.recommend(text, call)
+
+    def comfort_reply(self, text, call):
+        if "空调" in text and "20度" in text:
+            return self.after(call("hvac.set_temperature", {"celsius": 20}), "主驾已调至20度。")
+        if "音乐" in text or "听歌" in text:
+            return self.after(call("media.set", {"playing": True}), "音乐已经播放。")
+        if "电话" in text and "小林" in text:
+            return self.after(call("phone.call", {"contact": "小林"}), "模拟电话已接通并结束。")
+        return None
 
     @staticmethod
     def after(receipt, success):
