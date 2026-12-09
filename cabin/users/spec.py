@@ -6,6 +6,7 @@ from ..audio.pcm import MAX_SAMPLES
 from ..journey.passenger import DEFAULT_PERSONA
 from ..tasks.schema import choice, object_fields, string
 from ..tasks.service import PRESETS
+from .passengers import RULE_STYLE_KEYWORDS
 
 # Allow WAV metadata as well as the bounded PCM body.
 MAX_WAV_BYTES = MAX_SAMPLES * 2 + 65536
@@ -27,6 +28,7 @@ ASSISTANTS = {**{key: {"label": label, "channel": "text"} for key, label in PRES
 def user_catalog(providers):
     return {"version": VERSION, "modes": MODES, "channels": CHANNELS, "assistants": ASSISTANTS,
             "providers": {"rules": "可复现规则", **{k: v.label for k, v in providers.items()}},
+            "rule_style_keywords": RULE_STYLE_KEYWORDS,
             "default_style": DEFAULT_STYLE, "default_preferences": DEFAULT_PERSONA, "max_wav_bytes": MAX_WAV_BYTES}
 
 

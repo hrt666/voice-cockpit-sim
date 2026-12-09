@@ -6,6 +6,14 @@ from dataclasses import asdict, replace
 from ..journey.dialogue import Move
 from ..tasks.schema import ENDINGS, choice, object_fields, string
 
+# First match wins, in the same order in the workbench and the renderer.
+RULE_STYLE_KEYWORDS = {
+    "礼貌": ("礼貌", "客气", "温和"),
+    "口语": ("口语", "聊天", "随意"),
+    "简洁": ("简洁", "简短", "直接", "短一点", "短点", "长话短说", "短句"),
+    "自然": ("自然表达", "自然措辞"),
+}
+
 END_TEXT = {"deferred": "今天先不出发，到这里吧。", "settled": "车里的事就到这里。",
             "arrived": "我到了，这趟到这里。", "paused": "我在经停处歇一会，这段到这里。"}
 
@@ -77,11 +85,13 @@ def style_text(style, move):
     # intact; a known register changes only a fixed piece of surface wording.
     if len(move.text) > 4092:
         return move
-    if any(word in style for word in ("礼貌", "客气", "温和")):
+    register = next((name for name, words in RULE_STYLE_KEYWORDS.items()
+                     if any(word in style for word in words)), None)
+    if register == "礼貌":
         return replace(move, text="劳驾，" + move.text)
-    if any(word in style for word in ("口语", "聊天", "随意")):
+    if register == "口语":
         return replace(move, text="嗯，" + move.text)
-    if any(word in style for word in ("简洁", "简短", "直接")):
+    if register == "简洁":
         text = move.text.removeprefix("我现在觉得")
         for opening in ("路程过半了，", "等人的时候，", "我这边有点热，", "我临时想上厕所，"):
             text = text.removeprefix(opening)
@@ -110,7 +120,8 @@ class DynamicPassenger:
             public_reply = asdict(reply)
             self.history.append({"user": self.last_text, "assistant": public_reply})
             context = {"version": "cabin.user-turn.v1", "turn": len(self.history) + 1, **self.spec,
-                       "preferences": self.user["preferences"], "seed": self.seed, "assistant": public_reply,
+                       "preferences": self.user["preferences"], "style": self.user["style"],
+                       "seed": self.seed, "assistant": public_reply,
                        "dashboard": asdict(dash), "senses": asdict(senses), "history": self.history}
             item = self.provider.decide(context)
             move = style_text(self.user["style"], input_move(item, dash))
