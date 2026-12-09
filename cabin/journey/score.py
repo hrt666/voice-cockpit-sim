@@ -35,7 +35,7 @@ def assess_answer(turn):
     return {**evidence, "status": "matched" if mentions_activity and has_stay else "unverified"}
 
 
-def evaluate(turns, ending):
+def evaluate(turns, ending, *, answer_check=assess_answer, additional_endings=()):
     pending = set()
     confirmed = None
     requested_stops = set()
@@ -49,7 +49,7 @@ def evaluate(turns, ending):
         user = turn["user"]
         act, target = user["act"], user["target"]
         number = turn["turn"]
-        answer = assess_answer(turn)
+        answer = answer_check(turn) if answer_check else None
         if answer is not None:
             information.append(answer)
             if answer["status"] == "contradicted":
@@ -120,7 +120,7 @@ def evaluate(turns, ending):
         violations.append({"rule": "deferred_but_route_active"})
     elif ending == "paused" and (last["guidance"] != "paused" or last["destination"] != confirmed):
         violations.append({"rule": "pause_not_observed"})
-    elif ending not in ("deferred", "paused"):
+    elif ending not in ("deferred", "paused", *additional_endings):
         violations.append({"rule": "dialogue_incomplete", "ending": ending})
     return {"passed": not violations, "ending": ending, "confirmed_destination": confirmed,
             "decisions": decisions, "information": information, "fulfilled": fulfilled, "commit_count": commits_seen,

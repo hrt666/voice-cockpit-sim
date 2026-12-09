@@ -9,16 +9,18 @@ from .tools import CABIN_OPS, TOOL_ARGUMENTS, TurnTools
 from .world import World
 
 
-def run_journey(passenger: Passenger, assistant: Assistant, *, seed=7, weather="clear", max_turns=40):
+def drive_journey(passenger: Passenger, assistant: Assistant, world, max_turns, *, begin_turn=None,
+                 end_turn=None):
     if type(max_turns) is not int or not 1 <= max_turns <= 200:
         raise ValueError("max_turns 必须在 1 到 200 之间")
-    world = World(seed, weather)
     engine = world.engine
     turns = []
     reply = None
     ending = "turn_limit"
 
     for number in range(1, max_turns + 1):
+        start_seq = engine.sequence
+        events = begin_turn() if begin_turn else []
         before = world.observe()
         move = passenger.next_turn(reply, before, world.senses(before))
         engine.apply({"op": "utterance", "source": "agent_user", "text": move.text})
@@ -35,9 +37,19 @@ def run_journey(passenger: Passenger, assistant: Assistant, *, seed=7, weather="
         turns.append({"turn": number, "before": asdict(before), "user": asdict(move),
                       "assistant": asdict(reply) if reply else None,
                       "after": asdict(world.observe()), "calls": tools.calls, "commits": tools.commits})
+        if begin_turn:
+            turns[-1]["events"] = events
+        if end_turn:
+            end_turn(turns[-1], engine.events_since(start_seq))
         if move.ending:
             break
+    return turns, ending
+
+
+def run_journey(passenger: Passenger, assistant: Assistant, *, seed=7, weather="clear", max_turns=40):
+    world = World(seed, weather)
+    turns, ending = drive_journey(passenger, assistant, world, max_turns)
 
     report = {"schema": "journey.v1", "seed": seed, "weather": weather, "turns": turns,
               "final": turns[-1]["after"], "score": evaluate(turns, ending)}
-    return engine, report
+    return world.engine, report

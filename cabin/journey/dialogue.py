@@ -39,6 +39,12 @@ class Offer:
         return f"【{self.name}】约{self.minutes}分钟，{self.setting}，{stay}。"
 
 
+def guide_text(poi):
+    """The displayed rendering of a fictional POI detail receipt."""
+    stay = "附近有民宿，可以住一晚" if poi["lodging"] else "不提供过夜，适合当天往返"
+    return f"【{poi['name']}】{poi['detail']}{stay}。"
+
+
 @dataclass(frozen=True)
 class Reply:
     text: str
