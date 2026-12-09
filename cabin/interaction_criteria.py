@@ -470,4 +470,5 @@ class Criteria:
         if not current:
             return False
         return any(other.data.get("task_id") == current.data["task_id"] and current.order < other.order < event.order
-                   and other.kind in ("task.pending", "task.cancelled") for other in self.trace.events)
+                   and (other.kind == "task.pending" or (other.kind == "task.cancelled" and
+                        other.data.get("request_id") == current.data["request_id"])) for other in self.trace.events)

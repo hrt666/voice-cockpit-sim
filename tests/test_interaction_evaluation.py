@@ -120,6 +120,45 @@ class InteractionEvaluationTests(unittest.TestCase):
         add("task.accepted", arrived, **job, accepted=True)
         self.assert_check("versions", "failed")
 
+    def test_late_delivery_preserves_new_window_and_publication_uses_received_payload(self):
+        spec = self.report["config"]["scenario"]["script"]["interaction"]
+        spec["intents"] = [step(name, "food", "place.search") for name in ("search", "refine", "check")]
+        spec["intents"][-1]["when"] = {"kind": "task_active", "thread": "food"}
+        spec["acceptance"] = [{"id": "live", "kind": "overlap", "at": "check", "description": "当前查询仍在等待",
+                               "expect": {"thread": "food", "activity": "task_active"}}]
+        spec["forbidden"] = []
+        rows = self.report["timeline"] = []
+        def emit(kind, turn, cause=None, **data):
+            n = len(rows) + 1
+            rows.append({"order": n, "kind": kind, "turn": turn, "data": {**data, "cause_order": cause, "virtual_ms": n}})
+            return n
+        def user(name, turn, cause):
+            return emit("user.utterance", turn, cause, source="synthetic_goal_fixture", step_id=name, text=name,
+                        addressee="assistant", trigger_order=cause)
+        one = {"task_id": "food:search", "scope": "food", "revision": 1, "request_id": "r1"}
+        two = {**one, "revision": 2, "request_id": "r2"}
+        old, current = [{"id": "old", "rating": 3}], [{"id": "new", "rating": 4.8}]
+        begin = emit("interaction.started", None)
+        a = user("search", 1, begin)
+        p1 = emit("task.pending", 1, a, **one)
+        b = user("refine", 2, p1)
+        p2 = emit("task.pending", 2, b, **two)
+        late = emit("task.result_received", 2, p1, **one, result={"matches": old})
+        emit("task.stale", 2, late, **one, accepted=False, current_revision=2, reason="superseded", visible_candidate_ids=[])
+        user("check", 3, p2)
+        received = emit("task.result_received", 3, p2, **two, result={"matches": current})
+        accept = emit("task.accepted", 3, received, **two, accepted=True)
+        publish = emit("candidates.published", 3, accept, **two, items=current, candidate_ids=["new"])
+        emit("task.completed", 3, accept, **two, result={"matches": current})
+        duplicate = emit("task.result_received", 3, p2, **two, result={"matches": current})
+        rejected = emit("task.stale", 3, duplicate, **two, accepted=False, current_revision=2, reason="duplicate", visible_candidate_ids=["new"])
+        emit("interaction.finished", 3, begin, ledger_complete=True, pending=[], unmet_steps=[])
+        result = self.assert_check("live", "passed")
+        self.assertEqual("passed", result["status"], result["checks"])
+        rows[publish - 1]["data"].update(items=old, candidate_ids=["old"])
+        rows[rejected - 1]["data"]["visible_candidate_ids"] = ["old"]
+        self.assertEqual("failed", self.assert_check("versions", "failed")["status"])
+
     def test_missing_evidence_and_legacy(self):
         self.event("interaction.finished")["data"]["ledger_complete"] = False
         self.assertEqual("insufficient", self.assert_check("complete", "insufficient")["status"])

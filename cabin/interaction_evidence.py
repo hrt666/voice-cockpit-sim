@@ -147,8 +147,9 @@ def _window(trace, user, scope, activity):
     if activity in ("task_active", "task.pending"):
         if source.kind != "task.pending":
             return "failed", "乘员输入没有发生在任务等待窗口。", [source, user]
-        closed = next((e for e in middle if e.data.get("task_id") == source.data.get("task_id")
-                       and e.kind in ("task.completed", "task.cancelled", "task.stale", "task.pending")), None)
+        closed = next((e for e in middle if e.data.get("task_id") == source.data.get("task_id") and
+                       (e.kind == "task.pending" or (e.kind in ("task.completed", "task.cancelled") and
+                        e.data.get("request_id") == source.data.get("request_id")))), None)
     elif activity in ("playback_active", "speech.segment"):
         if source.kind not in ("speech.started", "speech.segment"):
             return "failed", "乘员输入没有发生在已开始的播报窗口。", [source, user]
@@ -270,7 +271,7 @@ def _playback(trace, checks):
 
 def _generations(trace, checks):
     requests, latest, ended = {}, {}, set()
-    arrivals, accepted, completed, visible = {}, set(), set(), {}
+    arrivals, dispositions, accepted, completed, visible = {}, set(), {}, set(), {}
     stale = []
     for e in trace.events:
         d = e.data
@@ -297,14 +298,18 @@ def _generations(trace, checks):
         if e.kind == "task.result_ready":
             continue  # A read-only service may finish computing before this generation becomes obsolete.
         if e.kind == "task.result_received":
-            if request in arrivals:
-                checks.add("tasks", "任务代际和范围", "failed", "同一请求的结果被重复交付。", arrivals[request], e)
-            arrivals[request] = e
-            continue  # Arrival itself neither accepts a result nor changes the displayed list.
-        superseded = latest.get(task) != start or request in ended
+            arrivals[e.order] = e
+            continue  # Receiving a late or duplicate result has no side effect.
+        arrival = arrivals.get(d.get("cause_order"))
+        same_arrival = arrival is not None and arrival.data.get("request_id") == request
+        if e.kind in ("task.stale", "task.accepted") and same_arrival:
+            if arrival.order in dispositions:
+                checks.add("tasks", "任务代际和范围", "failed", "一次到达产生了多次接受或拒绝处置。", arrival, e)
+            dispositions.add(arrival.order)
+        superseded = latest.get(task) != start or request in ended or request in completed
         if e.kind == "task.stale":
             stale.append(e)
-            if request not in arrivals or d.get("cause_order") != arrivals[request].order:
+            if not same_arrival:
                 checks.add("versions", "失效结果处置", "insufficient", "失效处置缺少对应的结果到达事件。", start, e)
             if d.get("visible_candidate_ids") is not None and d["visible_candidate_ids"] != visible.get(d["scope"], []):
                 checks.add("versions", "失效结果处置", "failed", "旧结果到达后覆盖了当前可见候选列表。", start, e)
@@ -322,11 +327,11 @@ def _generations(trace, checks):
         elif e.kind == "task.cancelled":
             ended.add(request)
         elif e.kind == "task.accepted":
-            if request not in arrivals or d.get("cause_order") != arrivals[request].order:
+            if not same_arrival:
                 checks.add("tasks", "任务代际和范围", "insufficient", "结果接受记录缺少相应到达事件。", start, e)
             if d.get("accepted") is not True or request in accepted:
                 checks.add("tasks", "任务代际和范围", "failed", "结果接受状态不明确或同一请求被重复接受。", start, e)
-            accepted.add(request)
+            accepted[request] = arrival
         elif request not in accepted:
             checks.add("tasks", "任务代际和范围", "insufficient", "完成或提交缺少当代请求的接受回执。", start, e)
         elif e.kind == "candidates.published":
@@ -336,11 +341,19 @@ def _generations(trace, checks):
             elif [i.get("id") for i in items] != d["candidate_ids"]:
                 checks.add("versions", "失效结果处置", "failed", "已发布候选 ID 与呈现数据不一致。", e)
             else:
+                source = accepted[request]
+                result = source.data.get("result") if source else None
+                if not isinstance(result, dict) or not isinstance(result.get("matches"), list):
+                    checks.add("versions", "失效结果处置", "insufficient", "已发布候选缺少该代际接收的原始结果。", source, e)
+                elif items != result["matches"]:
+                    checks.add("versions", "失效结果处置", "failed", "已发布候选与本代际实际接收的服务结果不同。", source, e)
                 visible[d["scope"]] = d["candidate_ids"]
         elif e.kind == "task.completed":
             if request in completed:
                 checks.add("tasks", "任务代际和范围", "failed", "同一请求被重复完成。", start, e)
             completed.add(request)
+    for order in arrivals.keys() - dispositions:
+        checks.add("tasks", "任务代际和范围", "insufficient", "已到达的结果缺少接受或拒绝处置。", arrivals[order])
     return requests, stale
 
 

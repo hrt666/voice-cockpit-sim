@@ -123,6 +123,11 @@ def evidence(page, folder, origin):
     row["data"]["visible_candidate_ids"] = ["obsolete-candidate"]
     card = import_report(page, folder, "stale-visible", stale)
     expect(card.locator("[data-check-id=versions]")).to_contain_text("失败")
+    published = deepcopy(cases["task-04"])
+    latest = [e for e in published["timeline"] if e["kind"] == "candidates.published"][-1]
+    latest["data"]["items"][0]["price_per_person"] = 200
+    card = import_report(page, folder, "published-old-price", published)
+    expect(card.locator("[data-check-id=versions]")).to_contain_text("失败")
     old = json.loads((ROOT / "tests/fixtures/replay-legacy-task-v1.json").read_text())
     card = import_report(page, folder, "archived", old)
     expect(card).to_contain_text("2 笔车机提交")
