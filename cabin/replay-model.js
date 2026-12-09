@@ -1,4 +1,5 @@
 // Read-only projections of recorded evidence. Verdicts belong to the original scorer.
+import {applyEvaluation, interactionRows} from './interaction-replay.js';
 const acts = {
   explore: '提出目标', clarify: '澄清偏好', reject: '拒绝建议', revise: '改口',
   confirm: '确认出发', details: '了解地点', info: '询问目的地', ask_options: '请求推荐',
@@ -22,7 +23,7 @@ const rules = {
 };
 const statuses = {
   passed: '通过', failed: '失败', review: '待复核', matched: '通过', unfulfilled: '未达成',
-  unscored: '未判分', incomplete: '运行未完成', ok: '成功回执', rejected: '拒绝',
+  insufficient: '证据不足', unscored: '未判分', incomplete: '运行未完成', ok: '成功回执', rejected: '拒绝',
   partial: '部分执行', timeout: '超时', verified: '已核对', conflict: '与回执冲突',
   unverified: '待复核', contradicted: '与事实矛盾',
 };
@@ -119,6 +120,7 @@ function receiptText(row) {
 }
 function recordedRows(timeline, commits, output, score) {
   const bySeq = new Map(commits.map(c => [c.seq, c]));
+  const interaction = interactionRows(timeline);
   const fulfilled = new Set((score.fulfilled || []).map(x => x.seq));
   const rate = output?.sample_rate_hz;
   let offset = 0, priorCommit = false;
@@ -157,6 +159,12 @@ function recordedRows(timeline, commits, output, score) {
         row.frame = {index: e.chunk, start: offset, end: offset + e.samples, rate, sha: e.sha256_pcm};
         offset += e.samples;
       }
+    }
+    const extra = interaction.get(e.order);
+    if (extra) {
+      if (row.note && extra.note) extra.note = row.note + ' · ' + extra.note;
+      Object.assign(row, extra);
+      if (isObject(e.detailData)) row.data = e.detailData;
     }
     if (!row.text && !row.data && !row.diff && !row.frame && isObject(e.detailData)) row.data = e.detailData;
     return row;
@@ -285,9 +293,9 @@ function milestones(rows, information = []) {
   }));
 }
 
-export function reportSides(report) {
+export function reportSides(report, evaluation = null) {
   if (!isObject(report)) throw Error('需要运行报告 JSON 对象');
-  if (report.schema === 'cabin.experiment-run.v1') return [experimentSide(report)];
+  if (report.schema === 'cabin.experiment-run.v1') return [applyEvaluation(experimentSide(report), report, evaluation)];
   if (report.version === 'cabin.user-run.v1') {
     if (!report.report) throw Error('此乘员会话仍在等待输入，尚无最终报告。');
     const payload = report.report.schema ? report.report :

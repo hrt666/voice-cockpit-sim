@@ -5,10 +5,15 @@ import sqlite3
 from hashlib import sha256
 from pathlib import Path
 
+from .interaction_evaluation import evaluate_interaction
+from .tasks.schema import parse
+from .users.runtime import MAX_REQUEST_BYTES
+
 ASSETS = {
     "/replay": ("replay.html", "text/html"),
     "/assets/replay.js": ("replay.js", "text/javascript"),
     "/assets/replay-model.js": ("replay-model.js", "text/javascript"),
+    "/assets/interaction-replay.js": ("interaction-replay.js", "text/javascript"),
     "/assets/pcm-playback.js": ("pcm-playback.js", "text/javascript"),
     "/assets/replay.css": ("replay.css", "text/css"),
 }
@@ -32,6 +37,26 @@ def _input_response(store, run_id):
         return 503, {"error": "录音存储暂时不可用"}
 
 
+def evaluate_file(handler):
+    """Evaluate an imported report in memory on the local workbench."""
+    if handler.headers.get_content_type() != "application/json":
+        return handler._send(415, {"error": "需要 JSON 报告"})
+    try:
+        size = int(handler.headers.get("Content-Length", ""))
+        if not 0 < size <= MAX_REQUEST_BYTES:
+            return handler._send(413, {"error": "报告大小超出本地评测限制"})
+        data = handler.rfile.read(size)
+        if len(data) != size:
+            raise ValueError("报告数据不完整")
+        report = parse(data, MAX_REQUEST_BYTES)
+        if not isinstance(report, dict):
+            raise ValueError("需要报告对象")
+        result = evaluate_interaction(report)
+    except (ValueError, RecursionError) as err:
+        return handler._send(400, {"error": str(err)})
+    return handler._send(200, {"evaluation": result})
+
+
 def get(handler):
     """Serve a replay route after the caller checks same-origin access."""
     path = handler.path
@@ -39,10 +64,18 @@ def get(handler):
         name, mime = ASSETS[path]
         response = 200, Path(__file__).with_name(name).read_bytes(), mime + "; charset=utf-8"
     else:
-        match = re.fullmatch(r"/api/replay/runs/([0-9a-f]{32})/input\.wav", path)
+        match = re.fullmatch(r"/api/replay/runs/([0-9a-f]{32})/(input\.wav|interaction)", path)
         if not match:
             return False
-        response = _input_response(handler.server.experiments, match[1])
+        if match[2] == "input.wav":
+            response = _input_response(handler.server.experiments, match[1])
+        else:
+            try:
+                report = handler.server.experiments.get(match[1])
+                response = ((200, {"evaluation": evaluate_interaction(report)}) if report else
+                            (404, {"error": "找不到运行报告"}))
+            except (OSError, sqlite3.Error):
+                response = 503, {"error": "实验存储暂时不可用"}
     try:
         handler._send(*response)
     except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
