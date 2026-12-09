@@ -1,6 +1,6 @@
 # 车载语音 Agent 实验台 · 动态乘员旅程
 
-第二模块从乘员一句模糊的出游目标开始。乘员根据助手实际上推荐了哪里、怎样回答、仪表上出现了什么，逐步决定要不要出发、去哪里、是否过夜。出发后仍可临时要求加经停、了解目的地、听歌、打模拟电话或调空调。运行使用 Python 3.10+ 标准库和虚构地点。
+动态文本旅程从乘员一句模糊的出游目标开始。乘员根据助手实际上推荐了哪里、怎样回答、仪表上出现了什么，逐步决定要不要出发、去哪里、是否过夜。出发后仍可临时要求加经停、了解目的地、听歌、打模拟电话或调空调。运行使用 Python 3.10+ 标准库和虚构地点。
 
 ## 先跑同一位乘员的三种旅程
 
@@ -11,6 +11,16 @@ python -m cabin journey --seed 7 --assistant outdoors --weather showers
 ```
 
 第一趟接受芦光湖的建议并打算住一晚，第二趟选择纸灯工坊当天往返。第三趟先问芦光湖的情况，看到阵雨预报后改选室内。用 `--persona '只做功课，喜欢自然，今天不定。'` 可体验不选目的地的合理结局。参数、逐轮数据、评分规则和本地助手接入见[动态旅程使用手册](docs/dynamic-journeys.md)。
+
+## 用同一份音频切换被测助手
+
+```sh
+d=examples/assistants
+python -m cabin audio --input "$d/set-temperature.wav" --config "$d/cascade.json" --config "$d/cascade-high.json"
+python -m cabin audio --input "$d/set-temperature.wav" --config "$d/cascade.json" --config "$d/native.json"
+```
+
+第一组只换 TTS，第二组比较级联与原生 PCM 接口。输入是同一段合成设温语音，每份配置使用独立车机，报告可核对输出音频、工具回执及实际温度。内置助手使用确定性夹具，四种阶段均可换为本地 JSONL 对端。配置、协议和回放方法见[被测助手接入手册](docs/assistant-audio.md)。
 
 ## 底层车机与历史回归
 
@@ -174,7 +184,7 @@ python -m cabin replay runs/own-zone.events.jsonl
 
 第一版底层车机 MVP 范围为单会话内存状态、顺序输入、固定 POI 与离散车况。进程退出后，通过已保存的日志恢复现场。导航只保留目的地，空调保留设定温度，媒体保留播放状态和设定音量。地图路线、车辆物理、语音模型、真实音频、用户 Agent、自动评分和实车控制均属于当时的范围之外。动态文本乘员与旅程评分见文首。
 
-级联 ASR → LLM → TTS 和原生实时模型可以各写一层薄适配器，共用同一个 `Engine.call` 协议。由宿主维护请求 ID 和受信任的座位上下文，向模型提供公开观察，把内部提交与回执交给评测端。脚本或人工可通过 `utterance` 记录话语，动态旅程使用 `source="agent_user"`。适配器负责把模型输出转换成工具调用。
+级联 ASR → LLM → TTS 与原生音频助手通过各自的接入协议共用 `Engine.call`。由宿主维护请求 ID 和受信任的座位上下文，向模型提供公开观察，把内部提交与回执交给评测端。脚本或人工可通过 `utterance` 记录话语，动态旅程使用 `source="agent_user"`。适配器负责把模型输出转换成工具调用。
 
 提示音、压低/恢复与播报启停当前记录为 `feedback.*` 虚拟事件。两个公开布尔位表示媒体是否压低、播报是否进行；`media.volume` 始终表示设定音量。反馈行显式带有 `observation="virtual"`、`playback_time_ns=null`、`sample_index=null`。导航演示用 `playback_id="nav-reply"` 关联播报开始与停止，对应的拟播文本见上表。后续可让播放端在音频回调处采集单调时钟和样本位置，以相关联事件的形式保存实测值。当前 `tick` 没有毫秒换算关系，不能据此计算真实播放或端到端延迟。
 

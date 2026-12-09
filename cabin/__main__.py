@@ -98,6 +98,8 @@ def build_parser():
     subs = parser.add_subparsers(dest="command", required=True, title="命令")
     from .journey.cli import add_arguments
     add_arguments(subs.add_parser("journey", help="动态乘员与车载助手的多轮旅程"))
+    from .audio.cli import add_arguments as add_audio_arguments
+    add_audio_arguments(subs.add_parser("audio", help="用固定 WAV 验证被测助手接入配置"))
     demo = subs.add_parser("demo", help="运行内置演示，显示工具返回与评测日志")
     demo.add_argument("scenario", choices=DEMO_TITLES, help="导航改口 / 双区空调 / 超时重试")
     script = subs.add_parser("run", help="按顺序执行 UTF-8 JSONL 动作脚本")
@@ -119,6 +121,9 @@ def main(argv=None):
         if args.command == "journey":
             from .journey.cli import run_cli
             return run_cli(args)
+        if args.command == "audio":
+            from .audio.cli import run_cli as run_audio
+            return run_audio(args)
         if args.command == "demo":
             from .scenarios import SCENARIOS
 
