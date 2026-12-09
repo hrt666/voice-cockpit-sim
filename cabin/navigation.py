@@ -107,10 +107,10 @@ def _validate_route(trip, places):
         raise DomainError("duplicate_place", "途经点不能重复或与终点相同。")
 
 
-def _path(trip, places):
+def _path(trip, places, origin=(0, 0)):
     """Generate an orthogonal polyline through the ordered stops and destination."""
     offset = ROADS[trip["preference"]][0] + (400 if trip["rerouted"] else 0)
-    points = [(0, 0)]
+    points = [origin]
     for idx, poi_id in enumerate([*trip["stops"], trip["destination"]]):
         x, y = _place(poi_id, places)[3:5]
         start_x, start_y = points[-1]
@@ -147,20 +147,23 @@ def _distance_to_path(x, y, path):
     )
 
 
-def _search(op, args, trip, places):
+def _search(op, args, trip, places, progress=None):
     query = args.get("query", "")
     if not isinstance(query, str):
         raise DomainError("invalid_args", "查询词必须是文本。")
     term = query.strip().casefold()
+    origin = (progress["position_m"], 0) if progress else (0, 0)
     path = None
     if op == "poi.along_route":
         _require_trip(trip)
-        path = _path(trip, places)
+        if progress:
+            trip = {**trip, "stops": [s for s in trip["stops"] if s not in progress["visited"]]}
+        path = _path(trip, places, origin)
     matches = []
     for key, (name, address, category, x, y, _) in places.items():
         if not any(term in s.casefold() for s in (key, name, address, category)):
             continue
-        distance = _distance_to_path(x, y, path) if path else _distance((0, 0), (x, y))
+        distance = _distance_to_path(x, y, path) if path else _distance(origin, (x, y))
         if (path and distance > 500) or (op == "poi.nearby" and distance > 3000):
             continue
         matches.append({**_details(key, places), "distance_m": distance})
@@ -218,7 +221,10 @@ def resolve(op, args, state, seat, profile):
     spec = OPS[op]
     if not isinstance(args, dict) or set(args) - set(spec["params"]) or set(spec["required"]) - set(args):
         raise DomainError("invalid_args", "导航参数缺少必填字段或包含额外字段。")
+    progress = state.get("journey_progress")
     if op == "location.current":
+        if progress:
+            return {}, {"label": "模拟走廊当前位置", "x_m": progress["position_m"], "y_m": 0, "source": "fixture"}
         return {}, {"label": "云桥模拟起点", "x_m": 0, "y_m": 0, "source": "fixture"}
     if op == "trip.select_alternative":
         if any(not isinstance(value, str) or not value.strip() for value in args.values()):
@@ -231,16 +237,19 @@ def resolve(op, args, state, seat, profile):
         raise DomainError("offline", "基础配置模拟地图服务离线。")
     places = PLACES
     if profile == "journey":
-        from .journey.fixtures import PLACES as journey_places
-        places = journey_places
+        from .journey.places import LEGACY_PLACES, PLACES as journey_places
+        places = journey_places if progress else LEGACY_PLACES
     if op == "poi.details":
         result = _details(args["poi_id"], places)
         if profile == "journey":
             from .journey.fixtures import GUIDE
             result.update(GUIDE.get(args["poi_id"], {}))
+            if progress:
+                from .journey.places import DINING
+                result.update(deepcopy(DINING.get(args["poi_id"], {})))
         return {}, result
     if op.startswith("poi."):
-        return {}, _search(op, args, current, places)
+        return {}, _search(op, args, current, places, progress)
     if op == "trip.preview":
         selected = {**_plan(args, places), "status": "preview"}
         options = [_estimate({**deepcopy(selected), "preference": pref}, places) for pref in PREFERENCES]

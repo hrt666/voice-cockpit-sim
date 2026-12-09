@@ -6,6 +6,7 @@ from threading import RLock
 
 from .domain import DomainError, initial_state, public, resolve_manual, resolve_tool
 from . import registry
+from .journey import services as journey_services
 from .navigation import legacy_sync
 from .route_plans import BATCHES, RoutePlans
 
@@ -20,6 +21,7 @@ ACTION_FIELDS = {
     "reset": (),
     "session": ("profile", "seat"),
     "route_candidates": ("batch",),
+    "journey_progress": ("battery_pct", "position_m", "visited"),
 }
 FEEDBACK = {
     "chime": {},
@@ -51,12 +53,16 @@ class Engine:
         self._log_version = 3
         self._epoch = 0
         self._profile = "standard"
+        self._service_pack = None
         self._reset_state()
         if profile != "standard" or seat != "unknown":
-            self.apply({"op": "session", "profile": profile, "seat": seat})
+            session = {"op": "session", "profile": profile, "seat": seat}
+            if profile == "journey":
+                session["service_pack"] = journey_services.PACK
+            self.apply(session)
 
     def _reset_state(self):
-        self._state = {**initial_state(), **registry.initial_extensions(self._profile)}
+        self._state = {**initial_state(), **registry.initial_extensions(self._profile, self._service_pack)}
         self._speaker = "unknown"
         self._faults = {}
         self._requests = {}
@@ -108,6 +114,18 @@ class Engine:
         """Public adapter gateway. Seat and fault controls belong to the harness."""
         return self.apply({"op": "tool", "id": request_id, "name": name, "args": args})
 
+    def call_with_evidence(self, request_id, name, args):
+        """Harness gateway. Capture only this request's rows and preceding field values."""
+        with self._lock:
+            start = self.sequence
+            # Domain proposals replace complete top-level fields at commit time.
+            before = self._state.copy()
+            receipt = self.call(request_id, name, args)
+            rows = self.events_since(start)
+            previous = {key: deepcopy(before[key]) for row in rows if row["kind"] == "tool.commit"
+                        for key in row["data"]["changes"]}
+            return receipt, rows, previous
+
     def _reply(self, request_id, response):
         self._record("tool.receipt", {"id": request_id, "response": response})
         return deepcopy(response)
@@ -119,7 +137,7 @@ class Engine:
     def _tool(self, action):
         rid, name, args = action["id"], action["name"], action["args"]
         if self._log_version >= 2:
-            args = registry.normalize_arguments(name, args)
+            args = registry.normalize_arguments(name, args, self._service_pack)
         self._record("tool.request", {"id": rid, "name": name, "args": args})
         # A retry from another resolved seat must never redirect an own-zone command.
         key = canonical([name, args, self._speaker])
@@ -155,7 +173,7 @@ class Engine:
             # Issue tickets only after the pre-commit fault gate. This is session
             # bookkeeping for a read; it never starts or edits guidance.
             result = self._route_plans.preview(result)
-        if name in registry.SERVICES and registry.OPERATIONS[name]["mode"] == "read":
+        if registry.is_query(name, self._service_pack):
             self._record("tool.query", {"id": rid, "name": name})
         if changes:
             self._commit(changes)
@@ -192,7 +210,7 @@ class Engine:
             raise ValueError("动作需要字符串 op")
         op = action["op"]
         required = {"op", *ACTION_FIELDS.get(op, ())}
-        optional = {"playback_id", "text"} if op == "feedback" else set()
+        optional = {"feedback": {"playback_id", "text"}, "session": {"service_pack"}}.get(op, set())
         if op not in ACTION_FIELDS or not required <= action.keys() <= required | optional:
             raise ValueError(f"动作或字段不受支持：{op}")
         if op in ("tool", "fault"):
@@ -202,6 +220,13 @@ class Engine:
         elif op == "session":
             if self._log_version == 1 or self.sequence or action["profile"] not in ("standard", "basic", "journey") or action["seat"] not in ("driver", "passenger", "unknown"):
                 raise ValueError("session 仅用于第一条环境输入，需给出有效配置与座位")
+            if "service_pack" in action and (self._log_version < 3 or action["profile"] != "journey"
+                                             or action["service_pack"] != journey_services.PACK):
+                raise ValueError("offline-v1 服务包仅可在 journey 会话初始化时选择。")
+        elif op == "journey_progress":
+            if self._service_pack != journey_services.PACK:
+                raise ValueError("旅程观测输入需要 offline-v1 会话。")
+            journey_services.validate_progress(action)
         elif op == "route_candidates":
             batch = action["batch"]
             if self._log_version < 3 or not isinstance(batch, str) or batch not in BATCHES:
@@ -248,9 +273,14 @@ class Engine:
             return self._tool(action)
         if op == "session":
             self._profile = action["profile"]
+            self._service_pack = action.get("service_pack")
             self._reset_state()
             self._speaker = action["seat"]
-            self._record("environment.session", {"profile": self._profile, "seat": self._speaker})
+            self._record("environment.session", {key: value for key, value in action.items() if key != "op"})
+        elif op == "journey_progress":
+            progress = {key: action[key] for key in ("battery_pct", "position_m", "visited")}
+            self._state["journey_progress"] = progress
+            self._record("environment.journey_progress", progress)
         elif op == "speaker":
             self._speaker = action["seat"]
             self._record("environment.speaker", {"seat": self._speaker})
