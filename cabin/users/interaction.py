@@ -40,10 +40,9 @@ class _Observed:
             if kind in ("interaction.started", "runner.started"):
                 self.start = order
                 self.prerequisites["media_queue"] = order if data.get("media_queue") else None
-            elif kind == "tool.commit":
-                player = data.get("changes", {}).get("player", {})
-                if "item_id" in player:
-                    self.prerequisites["media_queue"] = order if player["item_id"] else None
+            elif kind == "world.media_queue":
+                ready = data.get("available") is True and data.get("item_id")
+                self.prerequisites["media_queue"] = order if ready else None
             elif kind == "user.utterance" and source:
                 self.said[source] = row
                 if "reference_orders" in data:

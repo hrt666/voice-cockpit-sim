@@ -57,7 +57,7 @@ class InteractionPassengerTests(unittest.TestCase):
         j.emit("task.completed", **task, revision=1, request_id="r1")
         self.assertIsNone(j.choose(goals))
 
-    def test_media_queue_requires_observed_setup_or_player_commit(self):
+    def test_media_queue_requires_an_observed_setup_or_public_player_update(self):
         next_song = goal("next", "下一首")
         next_song["options"][0]["requires"] = "media_queue"
         j = Journal()
@@ -71,11 +71,13 @@ class InteractionPassengerTests(unittest.TestCase):
         optional["options"].append({"text": "放大地图", "actions": [{"thread": "map", "act": "map.view", "args": {}}]})
         self.assertEqual(j.choose([optional])["text"], "放大地图")
 
-        playing = j.emit("tool.commit", name="media.play", changes={"player": {"item_id": "song"}})
+        commit = j.emit("tool.commit", name="media.play", changes={"player": {"item_id": "song"}})
+        self.assertIsNone(j.choose([next_song]))
+        playing = j.emit("world.media_queue", cause=commit, available=True, item_id="song")
         self.assertEqual(j.choose([next_song])["trigger_order"], playing)
         j.emit("tool.commit", name="media.set", changes={"media": {"playing": False}})
         self.assertEqual(j.choose([next_song])["trigger_order"], playing)
-        j.emit("tool.commit", changes={"player": {"item_id": None}})
+        j.emit("world.media_queue", available=False, item_id=None)
         self.assertIsNone(j.choose([next_song]))
 
         ready = Journal()
