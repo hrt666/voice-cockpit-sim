@@ -4,7 +4,8 @@ import re
 import sqlite3
 from pathlib import Path
 
-from ..tasks.schema import MAX_BYTES, parse
+from ..tasks.schema import parse
+from ..users.runtime import MAX_REQUEST_BYTES
 from .config import MAX_WAV_BYTES, catalog, register_wav
 from .service import run_matrix
 
@@ -22,7 +23,7 @@ def get(handler):
             return handler._send(200, Path(__file__).resolve().parents[1].joinpath(name).read_bytes(),
                                  mime + "; charset=utf-8")
         if path == "/api/experiments/catalog":
-            return handler._send(200, catalog(store))
+            return handler._send(200, catalog(store, handler.server.providers))
         if path == "/api/experiments/runs":
             return handler._send(200, {"runs": store.recent()})
         match = re.fullmatch(r"/api/experiments/runs/([a-f0-9]{32})", path)
@@ -44,14 +45,14 @@ def post(handler):
         return handler._send(415, {"error": "需要 " + " / ".join(types)})
     try:
         length = int(handler.headers.get("Content-Length", ""))
-        limit = MAX_WAV_BYTES if upload else MAX_BYTES
+        limit = MAX_WAV_BYTES if upload else MAX_REQUEST_BYTES
         if not 0 < length <= limit:
             return handler._send(413, {"error": f"请求长度须在 1–{limit} 字节内"})
         data = handler.rfile.read(length)
         if len(data) != length:
             raise ValueError("请求数据不完整")
         store = handler.server.experiments
-        result = register_wav(store, data) if upload else run_matrix(parse(data), store)
+        result = register_wav(store, data) if upload else run_matrix(parse(data, limit), store, handler.server.providers)
         return handler._send(200, result)
     except (ValueError, RecursionError) as err:
         return handler._send(400, {"error": str(err)})

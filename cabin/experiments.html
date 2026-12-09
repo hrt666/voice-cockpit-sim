@@ -27,11 +27,16 @@
             <label><input type="checkbox" name="seat" value="passenger">副驾</label>
             <label><input type="checkbox" name="seat" value="unknown">未知</label></div></fieldset>
         </div>
-        <div id="dynamic-input" hidden>
+        <div id="text-input" hidden>
+          <label>用户模式<select id="text-mode"><option value="dynamic">动态 Agent 用户</option><option value="human">已完成的真人输入</option></select></label>
+          <div id="human-input" hidden><p id="human-note" class="hint"></p><a href="/tasks#human">打开真人用户工作台</a></div>
+        <div id="dynamic-input">
           <label>用户种子<input id="seeds" placeholder="例如 7, 11" aria-describedby="seed-hint"></label>
           <p id="seed-hint" class="hint">多个整数用逗号分隔。相同种子的乘员仍会根据助手回复改变下一轮台词。</p>
-          <label>乘员人设<textarea id="persona" rows="2" maxlength="2000"></textarea></label>
-        </div>
+          <label>用户策略<select id="provider"></select></label>
+          <label>乘员私有偏好<textarea id="persona" rows="2" maxlength="2000"></textarea></label>
+          <label>一句话表达风格<input id="style" maxlength="160"></label>
+        </div></div>
         <div class="section-title"><h3>被测助手</h3><button type="button" id="add-arm">添加对照助手</button></div>
         <div id="arms"></div>
         <button class="primary" id="run" type="button">运行实验</button>

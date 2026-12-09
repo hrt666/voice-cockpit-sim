@@ -77,10 +77,158 @@
           "additionalProperties": false
         },
         "assistant": {
-          "type": "object"
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "const": "text"
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mode",
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "const": 1
+                },
+                "mode": {
+                  "const": "cascade"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "asr": {
+                  "type": "string"
+                },
+                "llm": {
+                  "type": "string"
+                },
+                "tts": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "version",
+                "mode",
+                "id",
+                "asr",
+                "llm",
+                "tts"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "const": 1
+                },
+                "mode": {
+                  "const": "native"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "a2a": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "version",
+                "mode",
+                "id",
+                "a2a"
+              ],
+              "additionalProperties": false
+            }
+          ]
         },
         "user": {
-          "type": "object"
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "const": "dynamic"
+                },
+                "seed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "spec": {
+                  "type": "object"
+                },
+                "persona": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mode",
+                "seed"
+              ],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "const": "human"
+                },
+                "spec": {
+                  "type": "object"
+                },
+                "inputs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              },
+              "required": [
+                "mode",
+                "spec",
+                "inputs"
+              ],
+              "additionalProperties": true
+            },
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "const": "fixed_wav"
+                },
+                "seat": {
+                  "enum": [
+                    "driver",
+                    "passenger",
+                    "unknown"
+                  ]
+                },
+                "recording_id": {
+                  "type": "string"
+                },
+                "recording": {
+                  "$ref": "#/$defs/inputAudio"
+                }
+              },
+              "required": [
+                "mode",
+                "seat",
+                "recording_id",
+                "recording"
+              ],
+              "additionalProperties": true
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -177,15 +325,23 @@
       ],
       "properties": {
         "input": {
-          "type": [
-            "object",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/inputAudio"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "output": {
-          "type": [
-            "object",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/outputAudio"
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       },
@@ -344,5 +500,103 @@
       }
     }
   },
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "inputAudio": {
+      "type": "object",
+      "properties": {
+        "encoding": {
+          "const": "pcm_s16le"
+        },
+        "sample_rate_hz": {
+          "const": 16000
+        },
+        "channels": {
+          "const": 1
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256_pcm": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "id": {
+          "type": "string"
+        },
+        "bytes_wav": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256_wav": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source": {
+          "enum": [
+            "fixture",
+            "upload"
+          ]
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "encoding",
+        "sample_rate_hz",
+        "channels",
+        "samples",
+        "sha256_pcm",
+        "id",
+        "bytes_wav",
+        "sha256_wav",
+        "source"
+      ],
+      "additionalProperties": true
+    },
+    "outputAudio": {
+      "type": "object",
+      "properties": {
+        "encoding": {
+          "const": "pcm_s16le"
+        },
+        "sample_rate_hz": {
+          "const": 16000
+        },
+        "channels": {
+          "const": 1
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256_pcm": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source": {
+          "type": "string"
+        },
+        "chunks": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "encoding",
+        "sample_rate_hz",
+        "channels",
+        "samples",
+        "sha256_pcm",
+        "source",
+        "chunks"
+      ],
+      "additionalProperties": true
+    }
+  }
 }

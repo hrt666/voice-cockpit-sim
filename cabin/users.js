@@ -98,8 +98,7 @@ function updateRun(snapshot) {
   }
 }
 
-async function startUserRun() {
-  clearUserResult();
+function selectedUserRequest() {
   const mode = el('user-mode').value;
   const user = {version: catalog.users.version, mode, channel: el('user-channel').value};
   const request = {user, assistant: el('assistant').value};
@@ -115,7 +114,46 @@ async function startUserRun() {
     if (mode === 'dynamic') Object.assign(user, {preferences: el('persona').value,
       provider: el('provider').value, style: el('style').value});
   }
-  updateRun(await api('/api/users/run', request));
+  return request;
+}
+
+async function startUserRun() {
+  clearUserResult();
+  updateRun(await api('/api/users/run', selectedUserRequest()));
+}
+
+async function compareUser() {
+  const button = el('compare-user');
+  button.disabled = true;
+  try {
+    const current = selectedUserRequest();
+    const {user, assistant} = current;
+    const seed = {user, assistant};
+    if (user.mode === 'recording') {
+      seed.seat = current.seat;
+      seed.recording_id = 'set-temperature';
+      if (user.clip === 'upload') {
+        const response = await fetch('/api/experiments/recordings', {method: 'POST',
+          headers: {'Content-Type': 'audio/wav'}, body: el('wav').files[0]});
+        const info = await response.json();
+        if (!response.ok) throw Error(info.error);
+        seed.recording_id = info.id;
+      }
+    } else {
+      if (user.mode === 'human') {
+        if (userSnapshot?.status !== 'completed' || userSnapshot.user.mode !== 'human')
+          throw Error('请先完成一次真人对话，再将实际输入带入实验。');
+        seed.inputs = userSnapshot.inputs;
+        seed.script = userSnapshot.report.config.script;
+        seed.assistant = userSnapshot.assistant;
+      } else {
+        seed.script = (await api('/api/tasks/validate', current.script)).script;
+      }
+    }
+    sessionStorage.setItem('cabin.experiment.selection.v1', JSON.stringify(seed));
+    location.assign('/experiments#selection');
+  } catch (err) { status(err.message, true); }
+  finally { button.disabled = false; }
 }
 
 function showHuman(s) {
@@ -200,6 +238,8 @@ function initUsers() {
   options(el('user-mode'), spec.modes, 'dynamic'); options(el('user-channel'), spec.channels);
   options(el('assistant'), spec.assistants, 'outdoors'); options(el('provider'), spec.providers, 'rules');
   el('style').value = spec.default_style;
+  if (location.hash === '#human') el('user-mode').value = 'human';
+  el('compare-user').onclick = compareUser;
   el('user-mode').onchange = refreshMode;
   el('clip').onchange = displayClip; el('wav').onchange = checkUpload;
   el('send-turn').onclick = () => sendHuman(false); el('end-turn').onclick = () => sendHuman(true);

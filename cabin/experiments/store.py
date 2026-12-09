@@ -77,9 +77,9 @@ class RunStore:
 
 def summarize(report):
     config = report["config"]
+    selected = {k: config["user"][k] for k in ("seed", "seat", "recording_id") if k in config["user"]}
     return {"run_id": report["run_id"], "batch_id": report["batch_id"], "created_at": report["created_at"],
             "scenario": config["scenario"]["title"], "assistant": config["assistant"]["id"],
-            "user_mode": config["user"]["mode"], "input": {k: config["user"][k] for k in ("seed", "seat", "recording_id")
-                                                        if k in config["user"]}, "comparison": report["comparison"],
+            "user_mode": config["user"]["mode"], "input": selected, "comparison": report["comparison"],
             "execution": report["execution"]["status"], "task": report["task"]["status"],
-            "commits": len(report["commits"])}
+            "commits": len(report["commits"]) if report["initial_state"] is not None else None}

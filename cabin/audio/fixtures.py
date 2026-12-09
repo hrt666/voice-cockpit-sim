@@ -58,6 +58,11 @@ def reply_only_llm(start):
     yield {"type": "reply", "text": "已经调好了。", "claimed_completion": True}
 
 
+def silent_tts(start):
+    # Protocol-negative fixture: the host observes a terminal frame before any output.
+    yield {"type": "done"}
+
+
 def claim_only_native(start):
     require_clip(start["pcm"])
     yield {"type": "audio", "pcm": tone(24)}
@@ -69,6 +74,6 @@ FIXTURES = {
     "asr": {"fixture.clip-lookup": lookup_asr, "fixture.misheard-clip": misheard_asr},
     "llm": {"fixture.thermostat": thermostat_llm, "fixture.reply-only": reply_only_llm},
     "tts": {"fixture.low-tone": partial(marker_tts, period=32),
-            "fixture.high-tone": partial(marker_tts, period=16)},
+            "fixture.high-tone": partial(marker_tts, period=16), "fixture.empty-output": silent_tts},
     "a2a": {"fixture.native-thermostat": native_thermostat, "fixture.claim-only": claim_only_native},
 }

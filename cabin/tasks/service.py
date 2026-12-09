@@ -60,7 +60,7 @@ def rule_passenger(script, preferences):
 
 
 def run_task(script, *, assistant="outdoors", persona=DEFAULT_PERSONA, adapter=None,
-             passenger=None, source="agent_user"):
+             passenger=None, source="agent_user", observer=None):
     """Validate authoring input before creating a fresh world and invoking either agent."""
     script = deepcopy(validate(script))
     if passenger is None or persona is not None:
@@ -74,8 +74,10 @@ def run_task(script, *, assistant="outdoors", persona=DEFAULT_PERSONA, adapter=N
     if passenger is None:
         passenger = rule_passenger(script, persona)
     world = TaskWorld(script["environment"], script["events"])
+    if observer is not None:
+        observer.attach(world.engine)
     turns, ending = drive_journey(passenger, adapter, world, script["max_turns"],
-                                  begin_turn=world.begin_turn, end_turn=record_reads, source=source)
+                                  begin_turn=world.begin_turn, end_turn=record_reads, source=source, observer=observer)
     if ending == "awaiting_input":
         return world.engine, None
     config = {"script": script, "script_sha256": fingerprint(script), "passenger": spec["policy"],

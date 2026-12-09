@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @contextmanager
 def serve(folder, port=0):
     proc = subprocess.Popen([sys.executable, "-B", "-m", "cabin", "serve", "--port", str(port),
-                             "--runs-dir", str(folder / "db")], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+                             "--runs-dir", str(folder / "db"), "--user-config", "examples/users/providers.json"], cwd=ROOT, stdout=subprocess.PIPE, text=True)
     try:
         line = proc.stdout.readline()
         yield re.search(r"http://127\.0\.0\.1:\d+", line).group()
@@ -62,8 +62,15 @@ def check(browser, folder):
         page.route("**/*", local)
         page.goto(url)
         page.get_by_role("link", name="任务剧本工作台").click()
-        page.get_by_role("link", name="实验运行台").click()
+        expect(ui("#workspace")).to_be_enabled()
+        ui("#user-mode").select_option("recording")
+        ui("#clip").select_option("upload")
+        ui("#wav").set_input_files(ROOT / "examples/assistants/set-temperature.wav")
+        expect(ui("#clip-note")).to_contain_text("已识别设温夹具")
+        ui("#seat").select_option("passenger")
+        page.get_by_role("button", name="带入实验运行台").click()
         expect(ui("#setup")).to_be_enabled()
+        expect(ui("[name=seat][value=passenger]")).to_be_checked()
         page.get_by_role("button", name="添加对照助手").click()
         expect(page.get_by_label("A2A · 原生音频")).to_be_visible()
         first = run(page, 2)
@@ -73,6 +80,8 @@ def check(browser, folder):
         native = download(page, folder)
         assert all(r["task"]["status"] == "passed" and len(r["commits"]) == 1 for r in (cascade, native))
         assert cascade["recording"]["input"] == native["recording"]["input"]
+        assert cascade["config"]["user"]["spec"]["clip"] == "upload"
+        assert cascade["final_state"]["climate"] == {"passenger": 20, "driver": 21}
         assert cascade["comparison"] == native["comparison"] and native["comparison"]["strict_audio"]
         page.get_by_text("阶段时间线", exact=True).click()
         expect(ui("#timeline")).to_contain_text("audio.output.first_chunk")
@@ -96,10 +105,15 @@ def check(browser, folder):
             out.setparams((1, 2, 16000, 0, "NONE", ""))
             out.writeframes(bytes(320))
         ui("#wav").set_input_files({"name": "silence.wav", "mimeType": "audio/wav", "buffer": stream.getvalue()})
-        expect(ui("#status")).to_contain_text("已保存录音种子")
-        silent = run(page, 2)
-        assert all(row["execution"] == "failed" and row["task"] == "unscored" for row in silent)
-        expect(ui("#problems")).to_contain_text("asr")
+        expect(ui("#status")).to_contain_text("未注册")
+        expect(ui("#run")).to_be_disabled()
+        ui("#recording").select_option("set-temperature")
+        page.get_by_label("ASR · 语音识别").nth(0).select_option("fixture.clip-lookup")
+        page.get_by_label("TTS · 输出音频").nth(0).select_option("fixture.empty-output")
+        failed = run(page, 2)
+        assert (failed[0]["execution"], failed[0]["task"], failed[0]["commits"]) == ("failed", "unscored", 1)
+        expect(ui("#problems")).to_contain_text("tts")
+        assert download(page, folder)["recording"]["output"] is None
         page.get_by_text("录音摘要与缺测项", exact=True).click()
         expect(ui("#recording-info")).to_contain_text("没有收到输出 PCM")
         page.screenshot(path=str(folder / "failed-audio.png"), full_page=True)
@@ -119,6 +133,44 @@ def check(browser, folder):
             page.set_viewport_size({"width": width, "height": 900})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
             page.screenshot(path=str(folder / f"matrix-{width}.png"), full_page=True)
+        page.get_by_role("link", name="任务剧本", exact=True).click()
+        expect(ui("#workspace")).to_be_enabled()
+        ui("#provider").select_option("research-fixture")
+        ui("#style").fill("礼貌")
+        ui("#assistant").select_option("indoors")
+        page.get_by_role("button", name="带入实验运行台").click()
+        expect(ui("#provider")).to_have_value("research-fixture")
+        expect(ui("#style")).to_have_value("礼貌")
+        run(page, 1)
+        selected = download(page, folder)
+        assert selected["task"]["score"]["ending"] == "deferred"
+        assert selected["config"]["user"]["provider_config_sha256"]
+        assert selected["config"]["assistant"]["id"] == "indoors"
+
+        page.get_by_role("link", name="任务剧本", exact=True).click()
+        expect(ui("#workspace")).to_be_enabled()
+        ui("#library").select_option("example/parked-wait")
+        ui("#user-mode").select_option("human")
+        ui("#run").click()
+        expect(ui("#human-live")).to_be_visible()
+        ui("#utterance").fill("播放音乐")
+        ui("#send-turn").click()
+        expect(ui("#human-dash")).to_contain_text("第 2 轮")
+        ui("#end-turn").click()
+        expect(ui("#outcome")).to_contain_text("通过")
+        with page.expect_download() as saved:
+            ui("#snapshot-export").click()
+        original_path = folder / "human-source.json"
+        saved.value.save_as(original_path)
+        original = json.loads(original_path.read_text())
+        page.get_by_role("button", name="带入实验运行台").click()
+        expect(ui("#text-mode")).to_have_value("human")
+        expect(ui("#human-note")).to_contain_text("2 项实际输入")
+        run(page, 1)
+        human = download(page, folder)
+        assert human["turns"] == original["report"]["turns"] and human["task"]["score"] == original["report"]["score"]
+        assert human["comparison"]["kind"] == "human_input" and human["commits"][0]["name"] == "media.set"
+        page.screenshot(path=str(folder / "human-reopened.png"), full_page=True)
         keep_url = url
     # Fresh Python process, new page load, same on-disk DB.
     with serve(folder, int(keep_url.rsplit(":", 1)[1])) as url:
@@ -133,7 +185,8 @@ def check(browser, folder):
         expect(ui("#commits")).to_contain_text("hvac.set_temperature")
     assert not errors and not remote, (errors, remote)
     print(f"Chromium {browser.version} · 固定 WAV {cascade['run_id']} / {native['run_id']}；单独换 TTS 输出摘要不同。")
-    print("实际切换 ASR/LLM 得到任务未完成、导入静音得到运行失败；两种子 × 两助手四组，重启后报告逐字段相同。")
+    print("错听和仅确认导致任务未完成，未知 WAV 禁止运行，空 TTS 失败保留真实设温。两种子 × 两助手四组。")
+    print(f"模块 4 录音、动态条件夹具 {selected['run_id']}、真人输入 {human['run_id']} 均从工作台带入；重启后报告逐字段相同。")
     print("1280px、390px 无横向溢出，无外连或页面错误。")
     page.close()
 

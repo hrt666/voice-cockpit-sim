@@ -146,15 +146,21 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(len(self.http("catalog")[1]["recordings"]), 2)
         req = audio_request()
         req["inputs"].append({**req["inputs"][0], "recording_id": info["id"]})
-        results = self.reports(req)
-        self.assertEqual([r["execution"]["status"] for r in results], ["completed", "completed", "failed", "failed"])
-        failed = results[2]
+        status, problem = self.http("runs", req)
+        self.assertEqual(status, 400)
+        self.assertIn("未注册", problem["error"])
+        req = audio_request()
+        req["assistants"] = [{**cascade(), "tts": "fixture.empty-output"}, native()]
+        failed, success = self.reports(req)
+        self.assertEqual((failed["execution"]["status"], success["execution"]["status"]), ("failed", "completed"))
+        self.assertEqual(failed["commits"][0]["name"], "hvac.set_temperature")
+        self.assertEqual(Engine.replay(failed["engine_events"]).inspect()["state"], failed["final_state"])
         self.assertEqual(failed["task"]["status"], "unscored")
-        self.assertEqual(failed["errors"][0]["stage"], "asr")
-        self.assertEqual(failed["recording"]["input"]["sha256_pcm"], info["sha256_pcm"])
+        self.assertEqual(failed["errors"][0]["stage"], "tts")
+        self.assertNotEqual(failed["recording"]["input"]["sha256_pcm"], info["sha256_pcm"])
         self.assertIsNone(failed["recording"]["output"])
         self.assertIn("recording.output", [m["field"] for m in failed["missing_data"]])
-        self.assertNotEqual(results[0]["comparison"]["key"], failed["comparison"]["key"])
+        self.assertEqual(success["comparison"]["key"], failed["comparison"]["key"])
 
     def test_dynamic_matrix_snapshot_uses_original_task_evaluator(self):
         catalog = self.http("catalog")[1]
@@ -173,6 +179,48 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(Engine.replay(left["engine_events"]).inspect()["state"], left["final_state"])
         req["scenario"]["script"]["title"] = "后续编辑"
         self.assertEqual(self.http("runs/" + left["run_id"])[1]["config"]["scenario"]["title"], script["title"])
+
+    def test_user_provider_failure_preserves_partial_turns_and_actual_commits(self):
+        from cabin.users.providers import Provider
+        script = next(s for s in self.http("catalog")[1]["tasks"] if s["id"] == "parked-wait")
+
+        def reply(context):
+            if context["turn"] == 2:
+                return {"text": "播放音乐"}
+            raise ValueError("provider-private-diagnostic")
+
+        self.server.providers["local-test"] = Provider("本地测试", reply, "a" * 64)
+        spec = {"mode": "dynamic", "channel": "text", "version": "cabin.user.v1", "provider": "local-test"}
+        req = {"request_id": uuid4().hex, "scenario": {"kind": "task", "script": script},
+               "inputs": [{"mode": "dynamic", "seed": 11, "spec": spec}],
+               "assistants": [{"mode": "text", "id": "outdoors"}]}
+        report, = self.reports(req)
+        self.assertEqual(report["execution"]["status"], "failed")
+        self.assertEqual(report["task"]["status"], "unscored")
+        self.assertEqual(report["errors"][0]["stage"], "user")
+        self.assertNotIn("provider-private-diagnostic", json.dumps(report))
+        self.assertEqual(report["config"]["user"]["provider_config_sha256"], "a" * 64)
+        self.assertEqual(report["commits"][0]["name"], "media.set")
+        self.assertEqual(len(report["turns"]), 2)
+        del self.server.providers["local-test"]
+        self.assertEqual(self.reports(req)[0], report)
+        self.assertEqual(Engine.replay(report["engine_events"]).inspect()["state"], report["final_state"])
+
+    def test_human_prefix_uses_module_four_and_requires_an_ended_conversation(self):
+        script = next(s for s in self.http("catalog")[1]["tasks"] if s["id"] == "parked-wait")
+        spec = {"version": "cabin.user.v1", "mode": "human", "channel": "text"}
+        user = {"mode": "human", "spec": spec, "inputs": [{"text": "播放音乐"}]}
+        req = {"request_id": uuid4().hex, "scenario": {"kind": "task", "script": script},
+               "inputs": [user], "assistants": [{"mode": "text", "id": "outdoors"}]}
+        self.assertEqual(self.http("runs", req)[0], 400)
+        user["inputs"].append({"end": "settled"})
+        report, = self.reports(req)
+        self.assertEqual(report["comparison"]["kind"], "human_input")
+        self.assertFalse(report["comparison"]["strict_audio"])
+        self.assertEqual(report["task"]["status"], "passed")
+        self.assertEqual(report["config"]["user"]["inputs"], user["inputs"])
+        self.assertEqual(report["turns"][0]["user"]["text"], "播放音乐")
+        self.assertEqual(report["execution"]["runner"], "cabin.users.runtime.run_user")
 
     def test_wav_container_hash_and_seat_are_strict_comparison_controls(self):
         fixture = FIXTURE.read_bytes()

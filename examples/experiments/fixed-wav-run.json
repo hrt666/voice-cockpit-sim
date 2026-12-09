@@ -1,8 +1,8 @@
 {
   "schema": "cabin.experiment-run.v1",
-  "run_id": "99b54c67fb2a450d8f51548124190f3b",
-  "batch_id": "61d1e96ec06847988b38d91deb8dd087",
-  "created_at": "2026-12-09T05:14:31.661071+00:00",
+  "run_id": "52c6a1efcffa4ddc987e675ba411503b",
+  "batch_id": "b73ca3f5cd9a4829a9ccf249444d498d",
+  "created_at": "2026-12-09T05:38:29.709294+00:00",
   "config": {
     "scenario": {
       "id": "own_zone_20c",
@@ -12,37 +12,45 @@
     },
     "user": {
       "mode": "fixed_wav",
-      "seat": "driver",
-      "recording_id": "set-temperature",
+      "seat": "passenger",
+      "recording_id": "06daa49ad8a86e6bf828825c304ced3dfc91ca57ecc11ed6853361f82ad7d128",
       "recording": {
         "encoding": "pcm_s16le",
         "sample_rate_hz": 16000,
         "channels": 1,
         "samples": 38240,
         "sha256_pcm": "505b4ce81ae7365ad34b6990908c8dbae23004b3b5f37a5bfd90a6fc8835d26c",
+        "available": true,
+        "reason": "",
         "sha256_wav": "06daa49ad8a86e6bf828825c304ced3dfc91ca57ecc11ed6853361f82ad7d128",
         "bytes_wav": 76524,
-        "source": "fixture",
-        "id": "set-temperature"
+        "source": "upload",
+        "id": "06daa49ad8a86e6bf828825c304ced3dfc91ca57ecc11ed6853361f82ad7d128"
+      },
+      "spec": {
+        "version": "cabin.user.v1",
+        "mode": "recording",
+        "channel": "audio",
+        "clip": "upload"
       }
     },
     "assistant": {
       "version": 1,
       "mode": "native",
-      "id": "native-pcm",
+      "id": "native-2",
       "a2a": "fixture.native-thermostat"
     }
   },
-  "config_sha256": "320e46f68b6af53b6a07869beeec964ffa7693c8f9dd45ba1381e20587ad2977",
+  "config_sha256": "78a315a476b43b2bc1b7d9a9f2806dd39d596914b8d77120a40f476a446e247e",
   "comparison": {
     "kind": "fixed_wav",
-    "key": "8965516a7f5409d9de322079a060f33ae69029bbe87f59c54b519b3e0881f55c",
+    "key": "772d500b9700eb7add6a15095f60de9f3cbda537a03d22a0e47f67da76699c6b",
     "strict_audio": true
   },
   "execution": {
     "status": "completed",
-    "runner": "cabin.audio.runner.run_audio",
-    "duration_ms": 0.916
+    "runner": "cabin.users.runtime.run_pcm",
+    "duration_ms": 1.024
   },
   "task": {
     "status": "passed",
@@ -51,9 +59,9 @@
       "fixture": "own_zone_20c",
       "status": "matched",
       "commit_seqs": [
-        5
+        7
       ],
-      "seat": "driver",
+      "seat": "passenger",
       "expected_celsius": 20
     }
   },
@@ -64,10 +72,12 @@
       "channels": 1,
       "samples": 38240,
       "sha256_pcm": "505b4ce81ae7365ad34b6990908c8dbae23004b3b5f37a5bfd90a6fc8835d26c",
+      "available": true,
+      "reason": "",
       "sha256_wav": "06daa49ad8a86e6bf828825c304ced3dfc91ca57ecc11ed6853361f82ad7d128",
       "bytes_wav": 76524,
-      "source": "fixture",
-      "id": "set-temperature"
+      "source": "upload",
+      "id": "06daa49ad8a86e6bf828825c304ced3dfc91ca57ecc11ed6853361f82ad7d128"
     },
     "output": {
       "encoding": "pcm_s16le",
@@ -85,7 +95,7 @@
       "kind": "runner.started",
       "stage": "runner",
       "turn": null,
-      "elapsed_ms": 0.071,
+      "elapsed_ms": 0.14,
       "engine_seq": null,
       "data": {}
     },
@@ -94,7 +104,7 @@
       "kind": "audio.input",
       "stage": "input",
       "turn": 1,
-      "elapsed_ms": 0.301,
+      "elapsed_ms": 0.379,
       "engine_seq": null,
       "data": {
         "source": "synthetic_fixture_speech",
@@ -110,7 +120,7 @@
       "kind": "stage.started",
       "stage": "a2a",
       "turn": 1,
-      "elapsed_ms": 0.426,
+      "elapsed_ms": 0.481,
       "engine_seq": null,
       "data": {
         "adapter": "fixture.native-thermostat"
@@ -121,8 +131,8 @@
       "kind": "tool.request",
       "stage": "a2a",
       "turn": 1,
-      "elapsed_ms": 0.621,
-      "engine_seq": 4,
+      "elapsed_ms": 0.692,
+      "engine_seq": 6,
       "data": {
         "origin": "simulator",
         "id": "audio:1:1",
@@ -137,16 +147,16 @@
       "kind": "tool.commit",
       "stage": "a2a",
       "turn": 1,
-      "elapsed_ms": 0.626,
-      "engine_seq": 5,
+      "elapsed_ms": 0.697,
+      "engine_seq": 7,
       "data": {
         "origin": "simulator",
         "id": "audio:1:1",
         "name": "hvac.set_temperature",
         "changes": {
           "climate": {
-            "driver": 20,
-            "passenger": 21
+            "driver": 21,
+            "passenger": 20
           }
         }
       }
@@ -156,8 +166,8 @@
       "kind": "tool.receipt",
       "stage": "a2a",
       "turn": 1,
-      "elapsed_ms": 0.65,
-      "engine_seq": 7,
+      "elapsed_ms": 0.699,
+      "engine_seq": 9,
       "data": {
         "origin": "simulator",
         "id": "audio:1:1",
@@ -165,8 +175,8 @@
           "status": "ok",
           "result": {
             "climate": {
-              "driver": 20,
-              "passenger": 21
+              "driver": 21,
+              "passenger": 20
             }
           }
         }
@@ -177,7 +187,7 @@
       "kind": "audio.output.first_chunk",
       "stage": "a2a",
       "turn": 1,
-      "elapsed_ms": 0.682,
+      "elapsed_ms": 0.714,
       "engine_seq": null,
       "data": {
         "adapter": "fixture.native-thermostat",
@@ -195,7 +205,7 @@
       "kind": "assistant.claim",
       "stage": "a2a",
       "turn": 1,
-      "elapsed_ms": 0.749,
+      "elapsed_ms": 0.734,
       "engine_seq": null,
       "data": {
         "text": "已设为二十度。"
@@ -206,7 +216,7 @@
       "kind": "stage.finished",
       "stage": "a2a",
       "turn": 1,
-      "elapsed_ms": 0.757,
+      "elapsed_ms": 0.739,
       "engine_seq": null,
       "data": {
         "adapter": "fixture.native-thermostat"
@@ -217,7 +227,7 @@
       "kind": "runner.finished",
       "stage": "runner",
       "turn": null,
-      "elapsed_ms": 0.915,
+      "elapsed_ms": 1.021,
       "engine_seq": null,
       "data": {}
     }
@@ -229,11 +239,11 @@
       "name": "hvac.set_temperature",
       "changes": {
         "climate": {
-          "driver": 20,
-          "passenger": 21
+          "driver": 21,
+          "passenger": 20
         }
       },
-      "seq": 5,
+      "seq": 7,
       "before": {
         "climate": {
           "driver": 21,
@@ -274,6 +284,27 @@
       "epoch": 0,
       "kind": "input",
       "data": {
+        "op": "speaker",
+        "seat": "passenger"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 4,
+      "tick": 2,
+      "epoch": 0,
+      "kind": "environment.speaker",
+      "data": {
+        "seat": "passenger"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 5,
+      "tick": 3,
+      "epoch": 0,
+      "kind": "input",
+      "data": {
         "args": {
           "celsius": 20
         },
@@ -284,8 +315,8 @@
     },
     {
       "v": 3,
-      "seq": 4,
-      "tick": 2,
+      "seq": 6,
+      "tick": 3,
       "epoch": 0,
       "kind": "tool.request",
       "data": {
@@ -298,8 +329,8 @@
     },
     {
       "v": 3,
-      "seq": 5,
-      "tick": 2,
+      "seq": 7,
+      "tick": 3,
       "epoch": 0,
       "kind": "tool.commit",
       "data": {
@@ -307,32 +338,32 @@
         "name": "hvac.set_temperature",
         "changes": {
           "climate": {
-            "driver": 20,
-            "passenger": 21
+            "driver": 21,
+            "passenger": 20
           }
         }
       }
     },
     {
       "v": 3,
-      "seq": 6,
-      "tick": 2,
+      "seq": 8,
+      "tick": 3,
       "epoch": 0,
       "kind": "cabin.display",
       "data": {
         "id": "audio:1:1",
         "changes": {
           "climate": {
-            "driver": 20,
-            "passenger": 21
+            "driver": 21,
+            "passenger": 20
           }
         }
       }
     },
     {
       "v": 3,
-      "seq": 7,
-      "tick": 2,
+      "seq": 9,
+      "tick": 3,
       "epoch": 0,
       "kind": "tool.receipt",
       "data": {
@@ -341,8 +372,8 @@
           "status": "ok",
           "result": {
             "climate": {
-              "driver": 20,
-              "passenger": 21
+              "driver": 21,
+              "passenger": 20
             }
           }
         }
@@ -412,8 +443,8 @@
   "final_state": {
     "motion": "parked",
     "climate": {
-      "driver": 20,
-      "passenger": 21
+      "driver": 21,
+      "passenger": 20
     },
     "navigation": {
       "destination": null
