@@ -1,0 +1,158 @@
+"""Real Chromium acceptance from the cockpit homepage. Use --artifacts to keep evidence."""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from contextlib import contextmanager
+from io import BytesIO
+from pathlib import Path
+import wave
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@contextmanager
+def serve(folder, port=0):
+    proc = subprocess.Popen([sys.executable, "-B", "-m", "cabin", "serve", "--port", str(port),
+                             "--runs-dir", str(folder / "db")], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+    try:
+        line = proc.stdout.readline()
+        yield re.search(r"http://127\.0\.0\.1:\d+", line).group()
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def download(page, directory):
+    with page.expect_download() as event:
+        page.get_by_role("link", name="下载报告 JSON").click()
+    target = directory / event.value.suggested_filename
+    event.value.save_as(target)
+    return json.loads(target.read_text())
+
+
+def run(page, expected):
+    with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/api/experiments/runs")) as wait:
+        page.get_by_role("button", name="运行实验", exact=True).click()
+    response = wait.value
+    assert response.ok, response.text()
+    rows = response.json()["runs"]
+    assert len(rows) == expected, rows
+    expect(page.locator("#identity")).to_contain_text(rows[0]["run_id"])
+    return rows
+
+
+def check(browser, folder):
+    page = browser.new_page(locale="zh-CN", viewport={"width": 1280, "height": 900})
+    ui = page.locator
+    errors, remote = [], []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    with serve(folder) as url:
+        def local(route):
+            if route.request.url.startswith(url + "/"):
+                route.continue_()
+            else:
+                remote.append(route.request.url)
+                route.abort()
+        page.route("**/*", local)
+        page.goto(url)
+        page.get_by_role("link", name="任务剧本工作台").click()
+        page.get_by_role("link", name="实验运行台").click()
+        expect(ui("#setup")).to_be_enabled()
+        page.get_by_role("button", name="添加对照助手").click()
+        expect(page.get_by_label("A2A · 原生音频")).to_be_visible()
+        first = run(page, 2)
+        cascade = download(page, folder)
+        ui("#batch-rows button").nth(1).click()
+        expect(ui("#identity")).to_contain_text(first[1]["run_id"])
+        native = download(page, folder)
+        assert all(r["task"]["status"] == "passed" and len(r["commits"]) == 1 for r in (cascade, native))
+        assert cascade["recording"]["input"] == native["recording"]["input"]
+        assert cascade["comparison"] == native["comparison"] and native["comparison"]["strict_audio"]
+        page.get_by_text("阶段时间线", exact=True).click()
+        expect(ui("#timeline")).to_contain_text("audio.output.first_chunk")
+        expect(ui("#timeline")).not_to_contain_text("asr.transcript")
+        page.screenshot(path=str(folder / "fixed-ab.png"), full_page=True)
+
+        page.get_by_label("助手类型").nth(1).select_option("cascade")
+        page.get_by_label("TTS · 输出音频").nth(1).select_option("fixture.high-tone")
+        only_tts = run(page, 2)
+        ui("#batch-rows button").nth(1).click()
+        expect(ui("#identity")).to_contain_text(only_tts[1]["run_id"])
+        high = download(page, folder)
+        assert high["recording"]["output"]["sha256_pcm"] != cascade["recording"]["output"]["sha256_pcm"]
+        page.get_by_label("ASR · 语音识别").nth(0).select_option("fixture.misheard-clip")
+        page.get_by_label("LLM · 对话与工具").nth(1).select_option("fixture.reply-only")
+        assert all(row["task"] == "unfulfilled" and row["execution"] == "completed" for row in run(page, 2))
+        expect(ui("#outcome")).to_have_text("运行完成 · 任务未完成")
+
+        stream = BytesIO()
+        with wave.open(stream, "wb") as out:
+            out.setparams((1, 2, 16000, 0, "NONE", ""))
+            out.writeframes(bytes(320))
+        ui("#wav").set_input_files({"name": "silence.wav", "mimeType": "audio/wav", "buffer": stream.getvalue()})
+        expect(ui("#status")).to_contain_text("已保存录音种子")
+        silent = run(page, 2)
+        assert all(row["execution"] == "failed" and row["task"] == "unscored" for row in silent)
+        expect(ui("#problems")).to_contain_text("asr")
+        page.get_by_text("录音摘要与缺测项", exact=True).click()
+        expect(ui("#recording-info")).to_contain_text("没有收到输出 PCM")
+        page.screenshot(path=str(folder / "failed-audio.png"), full_page=True)
+
+        ui("#scene").select_option("task/weekend-open")
+        expect(ui("#fixed-input")).to_be_hidden()
+        ui("#seeds").fill("7, 11")
+        page.get_by_role("button", name="添加对照助手").click()
+        page.get_by_label("文本助手").nth(1).select_option("no-help")
+        text_rows = run(page, 4)
+        assert [row["task"] for row in text_rows] == ["passed", "unfulfilled", "passed", "unfulfilled"]
+        dynamic = download(page, folder)
+        assert dynamic["turns"] and dynamic["recording"]["input"] is None
+        assert not dynamic["comparison"]["strict_audio"]
+        expect(ui("#comparison")).to_contain_text("动态用户种子 7")
+        for width in (1280, 390):
+            page.set_viewport_size({"width": width, "height": 900})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+            page.screenshot(path=str(folder / f"matrix-{width}.png"), full_page=True)
+        keep_url = url
+    # Fresh Python process, new page load, same on-disk DB.
+    with serve(folder, int(keep_url.rsplit(":", 1)[1])) as url:
+        page.goto(url + "/experiments")
+        expect(ui("#setup")).to_be_enabled()
+        ui("#run-id").fill(cascade["run_id"])
+        page.get_by_role("button", name="打开", exact=True).click()
+        expect(ui("#identity")).to_contain_text(cascade["run_id"])
+        assert download(page, folder) == cascade
+        page.reload()
+        expect(ui("#identity")).to_contain_text(cascade["run_id"])
+        expect(ui("#commits")).to_contain_text("hvac.set_temperature")
+    assert not errors and not remote, (errors, remote)
+    print(f"Chromium {browser.version} · 固定 WAV {cascade['run_id']} / {native['run_id']}；单独换 TTS 输出摘要不同。")
+    print("实际切换 ASR/LLM 得到任务未完成、导入静音得到运行失败；两种子 × 两助手四组，重启后报告逐字段相同。")
+    print("1280px、390px 无横向溢出，无外连或页面错误。")
+    page.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--chromium", type=Path)
+    parser.add_argument("--artifacts", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+        folder = (args.artifacts or Path(tmp)).resolve()
+        folder.mkdir(parents=True, exist_ok=True)
+        browser = pw.chromium.launch(executable_path=str(args.chromium.resolve()) if args.chromium else None,
+                                     args=["--disable-gpu", "--disable-background-networking"])
+        try:
+            check(browser, folder)
+        finally:
+            browser.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,232 @@
+'use strict';
+
+const el = id => document.getElementById(id);
+const statusText = {completed: '运行完成', failed: '运行失败', passed: '任务通过',
+  unfulfilled: '任务未完成', review: '待复核', unscored: '未评分'};
+const seats = {driver: '主驾', passenger: '副驾', unknown: '未知座位'};
+const roles = {asr: 'ASR · 语音识别', llm: 'LLM · 对话与工具', tts: 'TTS · 输出音频', a2a: 'A2A · 原生音频'};
+const adapterNames = {'fixture.clip-lookup': '本地标准转写', 'fixture.misheard-clip': '本地错听反例',
+  'fixture.thermostat': '按指令设温', 'fixture.reply-only': '仅口头确认', 'fixture.low-tone': '低音提示',
+  'fixture.high-tone': '高音提示', 'fixture.native-thermostat': '原生设温', 'fixture.claim-only': '原生仅确认'};
+let catalog, nextArm = 0, retry, busy = false, opening = 0;
+const scenes = new Map();
+
+function make(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function status(message, error = false) {
+  el('status').textContent = message;
+  el('status').dataset.error = String(error);
+}
+async function request(path, options) {
+  const response = await fetch('/api/experiments/' + path, options);
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || ('HTTP ' + response.status));
+  return body;
+}
+function selectField(parent, label, name, choices, selected) {
+  const wrapper = make('label', label);
+  const select = make('select');
+  select.name = name;
+  for (const [key, text] of Object.entries(choices)) select.add(new Option(text, key));
+  if (selected && Object.hasOwn(choices, selected)) select.value = selected;
+  wrapper.append(select);
+  parent.append(wrapper);
+  return select;
+}
+function selectScene() { return scenes.get(el('scene').value); }
+function isAudio() { return selectScene().kind === 'audio'; }
+function clearAndAddScene(key, title, scene) {
+  scenes.set(key, scene);
+  el('scene').add(new Option(title, key));
+}
+function showRecording(key) {
+  const record = catalog.recordings.find(item => item.id === key);
+  if (!record) return;
+  el('wav-digest').textContent = (record.samples / record.sample_rate_hz).toFixed(2) + ' 秒 · PCM SHA-256 ' + record.sha256_pcm;
+}
+function recordings(key) {
+  el('recording').replaceChildren();
+  for (const row of catalog.recordings) {
+    const name = row.source === 'fixture' ? '内置 · 当前座位设温' : '导入 · ' + row.sha256_wav.slice(0, 12);
+    el('recording').add(new Option(name, row.id));
+  }
+  if (key) el('recording').value = key;
+  showRecording(el('recording').value);
+}
+function inputs() {
+  if (isAudio()) {
+    return Array.from(document.querySelectorAll('[name=seat]:checked'), item =>
+      ({mode: 'fixed_wav', seat: item.value, recording_id: el('recording').value}));
+  }
+  const values = el('seeds').value.split(/[,，]/).map(s => s.trim());
+  if (values.some(s => !/^\d+$/.test(s) || Number(s) > 2147483647)) throw new Error('用户种子须为 0 至 2147483647 的整数');
+  const seeds = values.map(Number);
+  if (new Set(seeds).size !== seeds.length) throw new Error('请移除重复的用户种子');
+  return seeds.map(seed => ({mode: 'dynamic', seed, persona: el('persona').value}));
+}
+function count() {
+  let total = 0;
+  try { total = inputs().length * el('arms').children.length; } catch (_) { /* Invalid draft input. */ }
+  el('arm-count').textContent = total + ' / ' + catalog.max_arms + ' 组';
+  el('run').disabled = busy || total < 1 || total > catalog.max_arms;
+  el('add-arm').disabled = el('arms').children.length >= catalog.max_arms;
+  for (const b of el('arms').querySelectorAll('.remove')) b.disabled = el('arms').children.length <= 1;
+  return total;
+}
+function addArm() {
+  const index = ++nextArm, row = make('div', undefined, 'arm');
+  const head = make('div', undefined, 'arm-head'), grid = make('div', undefined, 'grid');
+  row.append(head, grid);
+  const mode = isAudio() ? selectField(head, '助手类型', 'mode', {cascade: '级联 · ASR / LLM / TTS', native: '原生 · A2A'},
+    el('arms').children.length === 1 ? 'native' : 'cascade') : null;
+  if (!mode) selectField(head, '文本助手', 'preset', catalog.text_assistants,
+    Object.keys(catalog.text_assistants)[el('arms').children.length % Object.keys(catalog.text_assistants).length]);
+  const remove = make('button', '移除', 'remove');
+  remove.type = 'button';
+  remove.onclick = () => { row.remove(); count(); };
+  head.append(remove);
+  function stages() {
+    grid.replaceChildren();
+    const name = make('label', '配置标识'), id = make('input');
+    id.name = 'id'; id.maxLength = 64; id.value = mode.value + '-' + index;
+    name.append(id); grid.append(name);
+    const keys = mode.value === 'cascade' ? ['asr', 'llm', 'tts'] : ['a2a'];
+    for (const role of keys) {
+      const choices = Object.fromEntries(catalog.adapters[role].map(key => [key, adapterNames[key] || key]));
+      selectField(grid, roles[role], role, choices);
+    }
+  }
+  if (mode) { mode.onchange = stages; stages(); }
+  el('arms').append(row);
+  count();
+}
+function configure() {
+  const audio = isAudio(), scene = selectScene();
+  el('fixed-input').hidden = !audio;
+  el('dynamic-input').hidden = audio;
+  el('compatibility').textContent = audio
+    ? '级联和原生 A2A 接收同一份 WAV。严格 A/B 还须保持同一场景和座位。'
+    : '该剧本使用动态乘员和文本助手。级联或原生 A2A 请选固定 WAV 场景。';
+  if (!audio) el('seeds').value = String(scene.script.environment.seed);
+  el('arms').replaceChildren(); nextArm = 0; addArm();
+}
+function assistant(row) {
+  const value = name => row.querySelector('[name="' + name + '"]').value;
+  if (!isAudio()) return {mode: 'text', id: value('preset')};
+  const mode = value('mode'), result = {version: 1, mode, id: value('id')};
+  for (const key of mode === 'cascade' ? ['asr', 'llm', 'tts'] : ['a2a']) result[key] = value(key);
+  return result;
+}
+function openRun(id) {
+  if (!/^[0-9a-f]{32}$/.test(id)) return status('请填写完整的 32 位 run ID。', true);
+  if (location.hash === '#run=' + id) readRun(id);
+  else location.hash = 'run=' + id;
+}
+function inputLabel(row) {
+  const input = row.input || {};
+  return input.seed !== undefined ? '种子 ' + input.seed : (seats[input.seat] || '固定录音');
+}
+function runRow(row, history) {
+  const btn = make('button', undefined, history ? 'history-item' : 'result-row');
+  btn.type = 'button'; btn.dataset.runId = row.run_id;
+  btn.append(make('strong', row.assistant + ' · ' + inputLabel(row)), make('span',
+    statusText[row.execution] + ' / ' + statusText[row.task] + ' · ' + row.commits + ' 笔提交'),
+    make('small', (history ? row.scenario + ' · ' : '') + row.run_id.slice(0, 12)));
+  btn.onclick = () => openRun(row.run_id);
+  return btn;
+}
+async function historyRows() {
+  const {runs} = await request('runs');
+  el('history').replaceChildren(...runs.map(r => runRow(r, true)));
+  if (!runs.length) el('history').append(make('p', '尚无已保存的运行。', 'hint'));
+}
+async function run() {
+  el('setup').disabled = true; busy = true;
+  try {
+    const config = {scenario: selectScene(), inputs: inputs(), assistants: Array.from(el('arms').children, assistant)};
+    const key = JSON.stringify(config);
+    if (!retry || retry.key !== key) retry = {key, id: crypto.randomUUID().replaceAll('-', '')};
+    const n = config.inputs.length * config.assistants.length;
+    status('正在运行 ' + n + ' 组实验…');
+    const result = await request('runs', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({request_id: retry.id, ...config})});
+    retry = null;
+    el('batch').hidden = false; el('batch-count').textContent = result.runs.length + ' 组';
+    el('batch-rows').replaceChildren(...result.runs.map(row => runRow(row, false)));
+    await historyRows(); openRun(result.runs[0].run_id);
+    status('已保存 ' + result.runs.length + ' 次运行。');
+  } catch (err) { status(err.message, true); }
+  finally { el('setup').disabled = false; busy = false; count(); }
+}
+const json = value => JSON.stringify(value, null, 2);
+async function readRun(id) {
+  const version = ++opening;
+  try {
+    const r = await request('runs/' + id);
+    if (version !== opening) return;
+    el('report').hidden = false; el('run-id').value = r.run_id;
+    el('download').href = '/api/experiments/runs/' + r.run_id;
+    el('download').download = r.run_id + '.json';
+    el('outcome').textContent = statusText[r.execution.status] + ' · ' + statusText[r.task.status];
+    el('outcome').className = 'outcome-title ' + (r.execution.status === 'failed' || r.task.status === 'unfulfilled'
+      ? 'failed' : (r.task.status === 'passed' ? 'passed' : 'review'));
+    el('identity').textContent = r.config.scenario.title + ' / ' + r.config.assistant.id + ' · run ' + r.run_id +
+      ' · batch ' + r.batch_id + ' · ' + r.created_at;
+    el('comparison').textContent = r.comparison.strict_audio
+      ? '固定 WAV · 相同对照键可作严格 A/B · ' + r.comparison.key
+      : '动态用户种子 ' + r.config.user.seed + ' · 对话随助手变化';
+    el('problems').replaceChildren(...r.errors.map(err => make('p', err.stage + ' · ' + err.message, 'failed')));
+    el('commits').replaceChildren(...r.commits.map(c => make('div',
+      '#' + c.seq + ' · ' + c.name + ' · ' + JSON.stringify(c.before) + ' → ' + JSON.stringify(c.changes), 'line')));
+    if (!r.commits.length) el('commits').append(make('p', r.execution.status === 'failed' ? '报告未记录提交。' : '0 笔车机提交。', 'hint'));
+    el('timeline').replaceChildren(...r.timeline.map(e => make('div',
+      (e.elapsed_ms == null ? '顺序 ' + e.order : e.elapsed_ms + ' ms') + ' · ' + e.stage + ' · ' + e.kind +
+      (e.turn == null ? '' : ' · 第 ' + e.turn + ' 轮') + (e.engine_seq == null ? '' : ' · 事件 #' + e.engine_seq), 'line')));
+    el('recording-info').replaceChildren(make('pre', json(r.recording)), ...r.missing_data.map(m => make('p', m.field + ' · ' + m.reason, 'hint')));
+    el('snapshot').textContent = json({config_sha256: r.config_sha256, config: r.config, task: r.task});
+    status('已打开运行 ' + id + '。');
+  } catch (err) { if (version === opening) { el('report').hidden = true; status(err.message, true); } }
+}
+async function initialize() {
+  catalog = await request('catalog');
+  clearAndAddScene('audio', '固定 WAV · ' + catalog.audio_scene.title, {kind: 'audio', id: catalog.audio_scene.id});
+  for (const script of catalog.tasks)
+    clearAndAddScene('task/' + script.id, '任务剧本 · ' + script.title, {kind: 'task', script});
+  for (const key of Object.keys(localStorage).filter(key => key.startsWith('cabin.task.v1/'))) {
+    try {
+      const script = JSON.parse(localStorage.getItem(key));
+      if (typeof script.title === 'string' && typeof script.environment?.seed === 'number')
+        clearAndAddScene(key, '已保存 · ' + script.title + ' · ' + key.slice(-8), {kind: 'task', script});
+    } catch (_) { /* Ignore a damaged local draft. The server validates every selected script. */ }
+  }
+  recordings(); el('persona').value = catalog.default_persona; configure();
+  el('setup').disabled = false;
+  await historyRows(); status('配置就绪。');
+  if (location.hash.startsWith('#run=')) await readRun(location.hash.slice(5));
+}
+el('scene').onchange = configure;
+el('setup').oninput = () => { if (catalog) count(); };
+el('add-arm').onclick = addArm; el('run').onclick = run;
+el('refresh').onclick = () => historyRows().catch(err => status(err.message, true));
+el('lookup').onsubmit = e => { e.preventDefault(); openRun(el('run-id').value.trim()); };
+el('recording').onchange = () => showRecording(el('recording').value);
+el('wav').onchange = async event => {
+  const file = event.target.files[0]; if (!file) return;
+  el('setup').disabled = true;
+  try {
+    if (file.size > 1048576) throw new Error('WAV 文件上限为 1 MiB');
+    const info = await request('recordings', {method: 'POST', headers: {'Content-Type': 'audio/wav'}, body: file});
+    if (!catalog.recordings.some(r => r.id === info.id)) catalog.recordings.push(info);
+    recordings(info.id); status('已保存录音种子。');
+  } catch (err) { status(err.message, true); }
+  finally { event.target.value = ''; el('setup').disabled = false; }
+};
+window.onhashchange = () => {
+  if (location.hash.startsWith('#run=')) readRun(location.hash.slice(5));
+  else { ++opening; el('report').hidden = true; }
+};
+initialize().catch(err => status(err.message, true));

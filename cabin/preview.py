@@ -7,6 +7,8 @@ from threading import Lock
 
 from .domain import POIS
 from .engine import Engine
+from .experiments import http as experiment_http
+from .experiments.store import RunStore
 from .tasks import service as tasks
 from .tasks.schema import MAX_BYTES, object_fields, parse, validate
 from .users.providers import load_providers
@@ -15,7 +17,8 @@ from .users.spec import AUDIO_DIR, user_catalog
 
 
 class PanelServer(ThreadingHTTPServer):
-    def __init__(self, port, *, user_config=None):
+    def __init__(self, port, *, user_config=None, runs_dir="runs"):
+        self.experiments = RunStore(runs_dir)
         self.providers = load_providers(user_config) if user_config is not None else {}
         self.engine = Engine()
         self.lock = Lock()
@@ -63,6 +66,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._local():
             return
+        if self.path in experiment_http.ASSETS or self.path.startswith("/api/experiments/"):
+            return experiment_http.get(self)
         if self.path == "/":
             self._send(200, self.server.html, "text/html; charset=utf-8")
         elif self.path in ("/tasks", "/assets/tasks.js", "/assets/tasks.css", "/assets/users.js"):
@@ -86,6 +91,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local():
             return
+        if self.path.startswith("/api/experiments/"):
+            return experiment_http.post(self)
         if self.path not in ("/api/action", "/api/tasks/validate", "/api/tasks/run",
                              "/api/users/run", "/api/users/clip"):
             return self._send(404, {"error": "路径不存在"})
@@ -119,8 +126,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, {"reply": reply, "panel": panel})
 
 
-def serve(port=8765, *, user_config=None):
-    with PanelServer(port, user_config=user_config) as server:
+def serve(port=8765, *, user_config=None, runs_dir="runs"):
+    with PanelServer(port, user_config=user_config, runs_dir=runs_dir) as server:
         print(f"任务剧本 http://127.0.0.1:{server.server_port}/tasks  ·  座舱控制台 /  ·  Ctrl+C 退出", flush=True)
         try:
             server.serve_forever()

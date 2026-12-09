@@ -24,24 +24,29 @@ def load_object(raw):
     return value
 
 
+def validate_config(config):
+    if not isinstance(config, dict):
+        raise ValueError("助手配置需要对象")
+    if type(config.get("version")) is not int or config["version"] != 1:
+        raise ValueError("配置需要 version 1")
+    name = config.get("id")
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
+        raise ValueError("id 需要 1 至 64 个小写字母、数字、连字符或下划线，以字母或数字开始")
+    mode = config.get("mode")
+    if not isinstance(mode, str) or mode not in ROLES:
+        raise ValueError("mode 须为 cascade 或 native")
+    roles = ROLES[mode]
+    if set(config) != {"version", "id", "mode", *roles}:
+        raise ValueError(f"{mode} 配置只接收 version、id、mode 及 {'、'.join(roles)}")
+    for role in roles:
+        adapter = config[role]
+        if not isinstance(adapter, str) or (adapter != "stdio" and adapter not in FIXTURES[role]):
+            raise ValueError(f"{role} 适配器无效，可选 {', '.join([*FIXTURES[role], 'stdio'])}")
+    return config
+
+
 def read_config(path):
     try:
-        config = load_object(path.read_text(encoding="utf-8"))
-        if type(config.get("version")) is not int or config["version"] != 1:
-            raise ValueError("配置需要 version 1")
-        name = config.get("id")
-        if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
-            raise ValueError("id 需要 1 至 64 个小写字母、数字、连字符或下划线，以字母或数字开始")
-        mode = config.get("mode")
-        if not isinstance(mode, str) or mode not in ROLES:
-            raise ValueError("mode 须为 cascade 或 native")
-        roles = ROLES[mode]
-        if set(config) != {"version", "id", "mode", *roles}:
-            raise ValueError(f"{mode} 配置只接收 version、id、mode 及 {'、'.join(roles)}")
-        for role in roles:
-            adapter = config[role]
-            if not isinstance(adapter, str) or (adapter != "stdio" and adapter not in FIXTURES[role]):
-                raise ValueError(f"{role} 适配器无效，可选 {', '.join([*FIXTURES[role], 'stdio'])}")
-        return config
+        return validate_config(load_object(path.read_text(encoding="utf-8")))
     except ValueError as err:
         raise ValueError(f"{path}：{err}") from err

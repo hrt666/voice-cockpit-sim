@@ -49,10 +49,26 @@ def native_thermostat(start):
     yield {"type": "done"}
 
 
+def misheard_asr(start):
+    require_clip(start["pcm"])
+    yield {"type": "transcript", "text": "Set my temperature to thirty degrees."}
+
+
+def reply_only_llm(start):
+    yield {"type": "reply", "text": "已经调好了。", "claimed_completion": True}
+
+
+def claim_only_native(start):
+    require_clip(start["pcm"])
+    yield {"type": "audio", "pcm": tone(24)}
+    yield {"type": "claim", "text": "已经调好了。"}
+    yield {"type": "done"}
+
+
 FIXTURES = {
-    "asr": {"fixture.clip-lookup": lookup_asr},
-    "llm": {"fixture.thermostat": thermostat_llm},
+    "asr": {"fixture.clip-lookup": lookup_asr, "fixture.misheard-clip": misheard_asr},
+    "llm": {"fixture.thermostat": thermostat_llm, "fixture.reply-only": reply_only_llm},
     "tts": {"fixture.low-tone": partial(marker_tts, period=32),
             "fixture.high-tone": partial(marker_tts, period=16)},
-    "a2a": {"fixture.native-thermostat": native_thermostat},
+    "a2a": {"fixture.native-thermostat": native_thermostat, "fixture.claim-only": claim_only_native},
 }

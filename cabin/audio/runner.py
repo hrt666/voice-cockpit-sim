@@ -25,7 +25,7 @@ def score_clip(digest, seat, before, after, commits, error):
     return score
 
 
-def run_audio(config, pcm, *, seat="driver"):
+def run_audio(config, pcm, *, seat="driver", observe=None):
     world = World()
     engine = world.engine
     if seat != "driver":
@@ -35,6 +35,8 @@ def run_audio(config, pcm, *, seat="driver"):
 
     def record(kind, **data):
         events.append({"order": len(events) + 1, "kind": kind, **data})
+        if observe:
+            observe(kind, **data)
 
     tools = TurnTools(engine, "audio:1", record)
     output = bytearray()
@@ -53,7 +55,17 @@ def run_audio(config, pcm, *, seat="driver"):
                chunk=chunks, **describe(chunk))
 
     def stage(role, **start):
-        return run_stage(role, config, start, tools.call, record, accept_chunk)
+        if observe:
+            observe("stage.started", stage=role, adapter=config[role])
+        try:
+            result = run_stage(role, config, start, tools.call, record, accept_chunk)
+        except (ValueError, OSError):
+            if observe:
+                observe("stage.failed", stage=role, adapter=config[role])
+            raise
+        if observe:
+            observe("stage.finished", stage=role, adapter=config[role])
+        return result
 
     info = describe(pcm)
     known = info["sha256_pcm"] == CLIP_SHA
