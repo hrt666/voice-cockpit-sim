@@ -15,7 +15,23 @@
 <main>
   <div class="hero"><h1>任务剧本</h1><p>设定开场与边界，观察乘员如何选择，以及车机实际执行了什么。</p></div>
   <fieldset id="workspace" disabled>
-    <div class="library" id="script-library"><label for="library">剧本库</label><select id="library"></select><button type="button" id="import">导入剧本</button><input type="file" accept=".json,application/json" id="file" hidden></div>
+    <div id="script-library">
+      <section class="preset-library" aria-labelledby="preset-title">
+        <h2 id="preset-title">预制交互剧本</h2>
+        <div id="preset-choices" class="preset-choices"></div>
+      </section>
+      <div class="library">
+        <label for="library">剧本库</label>
+        <select id="library">
+          <optgroup id="journey-entries" label="内置旅程示例"></optgroup>
+          <optgroup id="preset-entries" label="预制交互剧本"></optgroup>
+          <optgroup id="personal-entries" label="我的剧本" hidden></optgroup>
+          <optgroup id="import-entries" label="已导入" hidden></optgroup>
+        </select>
+        <button type="button" id="import">导入剧本</button>
+        <input type="file" accept=".json,application/json" id="file" hidden>
+      </div>
+    </div>
     <div class="layout">
       <section id="script-panel" class="box edit" aria-labelledby="edit-title">
         <div class="head"><h2 id="edit-title">剧本编辑</h2><code id="version"></code></div>
@@ -23,15 +39,24 @@
           <label>剧本名称<input id="title" maxlength="80"></label>
           <label>乘员开场目标<textarea id="goal" rows="2" maxlength="2000"></textarea></label>
           <label>乘员私有约束<textarea id="constraints" rows="2" maxlength="2000"></textarea></label>
-          <div class="section-title"><h3>可观察事件</h3><button type="button" id="add-event">添加事件</button></div>
+          <section id="interaction-editor" hidden aria-labelledby="interaction-title">
+            <div class="section-title"><h3 id="interaction-title">交互案例</h3><code id="case-id"></code></div>
+            <div id="case-brief" class="case-fields"></div>
+            <details class="settings"><summary>原始交互示例与模拟预设</summary><div id="case-source" class="case-fields"></div></details>
+            <h4>乘员意图与打断窗口</h4><p class="hint">有多个可选说法或多个就绪意图时，乘员可以走不同路径。播报窗口需要本次运行已输出的分段。</p>
+            <div id="case-intents"></div>
+            <details class="settings"><summary id="acceptance-label">达成条件</summary><div id="case-acceptance"></div></details>
+            <details class="settings"><summary id="forbidden-label">不可接受的行为</summary><div id="case-forbidden"></div></details>
+          </section>
+          <div id="world-events"><div class="section-title"><h3>可观察事件</h3><button type="button" id="add-event">添加事件</button></div>
           <p class="hint">每轮开始时检查条件。事件改变天气或乘员感受，乘员自己决定如何回应。</p>
-          <div id="events"></div>
+          <div id="events"></div></div>
           <details class="settings"><summary>环境与运行边界</summary><div class="grid">
             <label>剧本标识<input id="script-id"></label><label>动态乘员策略<select id="policy"></select></label>
             <label>初始天气<select id="weather"></select></label><label>初始电量（%）<input type="number" id="battery"></label>
             <label>随机种子<input type="number" id="seed"></label><label>轮数上限<input type="number" id="limit"></label>
           </div></details>
-          <details class="settings"><summary>可选阶段与判分</summary>
+          <details id="journey-boundaries" class="settings"><summary>可选阶段与判分</summary>
             <h4>可选阶段</h4><div id="phases" class="checks"></div>
             <h4>允许的结局</h4><div id="endings" class="checks"></div>
             <h4>禁止的车机提交</h4><div id="forbid" class="checks"></div>
@@ -70,6 +95,11 @@
     </div>
   </fieldset>
   <p id="status" role="status" aria-live="polite">正在读取本机剧本库…</p>
+  <section id="interaction-result" class="box" hidden aria-labelledby="interaction-outcome">
+    <div class="head"><h2 id="interaction-outcome">交互实验记录</h2></div>
+    <div class="pad"><p id="interaction-summary" class="metrics"></p><p id="interaction-evidence" class="hint"></p>
+      <div class="actions"><a id="interaction-replay">查看评测与回放</a><a id="interaction-history">查看实验记录</a></div></div>
+  </section>
   <section id="human-live" class="box" hidden aria-labelledby="human-title">
     <div class="head"><h2 id="human-title">真人对话</h2><button id="live-export" type="button">导出当前快照</button></div>
     <div class="pad">

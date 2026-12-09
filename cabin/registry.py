@@ -4,6 +4,7 @@ from copy import deepcopy
 
 from . import hvac, navigation, windows
 from .domain import DomainError, TOOLS, resolve_tool
+from .journey import services as journey_services
 
 REQUEST_ID = {
     "type": "string", "minLength": 1, "maxLength": 128, "pattern": r"\S",
@@ -36,18 +37,25 @@ for operation_id, spec in OPERATIONS.items():
     BY_GROUP.setdefault(spec["group"], {})[spec["action"]] = operation_id
 
 
-def initial_extensions(profile):
+def initial_extensions(profile, service_pack=None):
     state = {"windows": windows.initial(), "trip": navigation.initial(), "hvac": hvac.initial(profile)}
     if profile == "journey":
         state["phone"] = {"last_contact": None, "calls": 0}
+        if service_pack == journey_services.PACK:
+            state.update(journey_services.initial())
     return state
 
 
-def normalize_arguments(operation_id, args):
+def normalize_arguments(operation_id, args, service_pack=None):
     """JSON Schema integers include 25.0. Normalize before idempotency comparison."""
-    if operation_id not in OPERATIONS or not isinstance(args, dict):
+    if not isinstance(args, dict):
         return args
-    params = OPERATIONS[operation_id]["params"]
+    if service_pack == journey_services.PACK and operation_id in journey_services.OPS:
+        params = journey_services.OPS[operation_id]["parameters"]
+    elif operation_id in OPERATIONS:
+        params = OPERATIONS[operation_id]["params"]
+    else:
+        return args
     result = args.copy()
     for name, value in args.items():
         if params.get(name, {}).get("type") == "integer" and type(value) is float and value.is_integer():
@@ -55,7 +63,15 @@ def normalize_arguments(operation_id, args):
     return result
 
 
+def is_query(operation_id, service_pack):
+    if service_pack == journey_services.PACK and operation_id in journey_services.OPS:
+        return journey_services.OPS[operation_id]["mode"] == "read"
+    return operation_id in SERVICES and OPERATIONS[operation_id]["mode"] == "read"
+
+
 def resolve(operation_id, args, state, seat, profile, *, plans=None):
+    if "journey_progress" in state and operation_id in journey_services.OPS:
+        return journey_services.resolve(operation_id, args, state, seat)
     if profile == "journey" and operation_id == "phone.call":
         from .journey.fixtures import place_simulated_call
         return place_simulated_call(args, state)

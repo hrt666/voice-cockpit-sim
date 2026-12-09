@@ -2,13 +2,8 @@
 
 from ..domain import DomainError
 
-PLACES = {
-    "reed_lake": ("芦光湖", "苇岸路1号", "游玩", 75600, 0, None),
-    "lantern_house": ("纸灯工坊", "灯溪路9号", "游玩", 79800, 0, None),
-    "cloud_terrace": ("云墨台", "云梯路3号", "游玩", 98000, 0, None),
-    "brook_rest": ("溪口休息区", "合成走廊35公里", "卫生间", 35000, 0, None),
-    "pine_charge": ("松桥补能站", "合成走廊52公里", "充电站", 52500, 0, None),
-}
+from .places import PLACES
+
 
 GUIDE = {
     "reed_lake": {"setting": "户外", "lodging": True, "detail": "栈桥旁有观鸟屋，傍晚开放。"},

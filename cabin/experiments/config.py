@@ -9,6 +9,7 @@ from ..__main__ import compact
 from ..audio.config import ASSISTANT_ID_ERROR, ASSISTANT_ID_PATTERN, ROLES, read_config, validate_config
 from ..audio.fixtures import FIXTURES
 from ..audio.pcm import read_wav
+from ..interaction.assistant import PRESETS as INTERACTION_PRESETS
 from ..tasks import service as tasks
 from ..tasks.schema import ENDINGS, choice, integer, object_fields, string, validate
 from ..users.runtime import recording_info
@@ -52,6 +53,7 @@ def catalog(store, providers=None):
             "assistant_ids": {"pattern": ASSISTANT_ID_PATTERN, "format_error": ASSISTANT_ID_ERROR,
                               "duplicate_error": DUPLICATE_ASSISTANT_ID},
             "text_assistants": task_catalog["assistant_presets"], "default_persona": task_catalog["default_persona"],
+            "interaction_assistants": INTERACTION_PRESETS,
             "adapters": {role: list(options) for role, options in FIXTURES.items()},
             "audio_presets": {name: read_config(AUDIO_DIR / (name + ".json")) for name in AUDIO_ASSISTANTS},
             "recordings": [builtin, *recordings], "users": user_catalog(providers or {})}
@@ -164,6 +166,9 @@ def prepare(request, store, providers):
     else:
         raise ValueError("场景需要选择 task 或 audio")
     arms = [resolve_assistant(a, family) for a in assistants]
+    interactive = family == "task" and "interaction" in script
+    if interactive and any(a["id"] not in INTERACTION_PRESETS for a in arms):
+        raise ValueError("交互场景需要选择本机交互助手或对应反例")
     if len({a["id"] for a in arms}) != len(arms):
         raise ValueError(DUPLICATE_ASSISTANT_ID)
     if len({tasks.fingerprint(v) for v in inputs}) != len(inputs):
@@ -174,7 +179,11 @@ def prepare(request, store, providers):
         if not isinstance(selected, dict):
             raise ValueError("用户输入需要配置对象")
         if family == "task":
+            if interactive and selected.get("mode") != "dynamic":
+                raise ValueError("交互场景目前只支持合成动态文本乘员")
             scenario, user, pcm = text_input(selected, script, arms[0], providers)
+            if interactive and user["spec"]["provider"] != "rules":
+                raise ValueError("交互场景目前只支持可复现的本地规则乘员")
         else:
             scenario, user, pcm = audio_input(selected, recordings, store)
         for assistant in arms:

@@ -40,6 +40,7 @@ function selectField(parent, label, name, choices, selected) {
 }
 function selectScene() { return scenes.get(el('scene').value); }
 function isAudio() { return selectScene().kind === 'audio'; }
+function isInteraction() { return Boolean(selectScene().script?.interaction); }
 function addScene(key, title, scene) {
   scenes.set(key, scene);
   el('scene').add(new Option(title, key));
@@ -113,8 +114,9 @@ function addArm() {
   const mode = isAudio() ? selectField(head, '助手类型', 'mode', {cascade: '级联 · ASR / LLM / TTS', native: '原生 · A2A'},
     el('arms').children.length === 1 ? 'native' : 'cascade') : null;
   if (!mode) {
-    const names = Object.keys(catalog.text_assistants);
-    const preset = selectField(head, '文本助手', 'preset', catalog.text_assistants, names[el('arms').children.length % names.length]);
+    const choices = isInteraction() ? catalog.interaction_assistants : catalog.text_assistants;
+    const names = Object.keys(choices);
+    const preset = selectField(head, '文本助手', 'preset', choices, names[el('arms').children.length % names.length]);
     preset.setAttribute('aria-describedby', 'assistant-error');
   }
   const remove = make('button', '移除', 'remove');
@@ -141,6 +143,14 @@ function configure() {
   const audio = isAudio(), scene = selectScene();
   el('fixed-input').hidden = !audio;
   el('text-input').hidden = audio;
+  const interaction = isInteraction();
+  if (interaction) {
+    el('text-mode').value = 'dynamic'; el('provider').value = 'rules';
+  }
+  el('text-mode').disabled = interaction;
+  el('provider').disabled = interaction;
+  el('persona').disabled = interaction;
+  el('style').disabled = interaction;
   const human = !audio && el('text-mode').value === 'human';
   el('dynamic-input').hidden = human;
   el('human-input').hidden = !human;
@@ -149,6 +159,7 @@ function configure() {
     : '完成真人会话后，使用「带入实验运行台」复用逐轮输入。';
   el('compatibility').textContent = audio
     ? '级联和原生 A2A 接收同一份 WAV。严格 A/B 还须保持同一场景和座位。'
+    : interaction ? '合成确定性模式。乘员从剧本中的意图和话语选项插话，种子控制选项；内存接收端确认合成 PCM 的已播位置。'
     : '该剧本接收动态或真人文本用户。级联或原生 A2A 请选固定 WAV 场景。';
   if (!audio) el('seeds').value = String(scene.script.environment.seed);
   el('arms').replaceChildren(); nextArm = 0; addArm();
@@ -159,6 +170,16 @@ function assistant(row) {
   const mode = value('mode'), result = {version: 1, mode, id: value('id')};
   for (const key of mode === 'cascade' ? ['asr', 'llm', 'tts'] : ['a2a']) result[key] = value(key);
   return result;
+}
+function timelineRow(e) {
+  const virtual = e.data?.virtual_ms;
+  if (virtual == null) return make('div',
+    (e.elapsed_ms == null ? '顺序 ' + e.order : e.elapsed_ms + ' ms') + ' · ' + e.stage + ' · ' + e.kind +
+    (e.turn == null ? '' : ' · 第 ' + e.turn + ' 轮') + (e.engine_seq == null ? '' : ' · 事件 #' + e.engine_seq), 'line');
+  const d = e.data, item = make('details', undefined, 'line');
+  const label = d.text || d.item_id || d.operation || d.step_id || '';
+  item.append(make('summary', '#' + e.order + ' · 虚拟 ' + virtual + ' ms · ' + e.kind + ' ' + label), make('pre', json(d)));
+  return item;
 }
 function openRun(id) {
   if (!/^[0-9a-f]{32}$/.test(id)) return status('请填写完整的 32 位 run ID。', true);
@@ -225,9 +246,20 @@ async function readRun(id) {
     el('commits').replaceChildren(...r.commits.map(c => make('div',
       '#' + c.seq + ' · ' + c.name + ' · ' + JSON.stringify(c.before) + ' → ' + JSON.stringify(c.changes), 'line')));
     if (!r.commits.length) el('commits').append(make('p', r.execution.status === 'failed' ? '报告未记录提交。' : '0 笔车机提交。', 'hint'));
-    el('timeline').replaceChildren(...r.timeline.map(e => make('div',
-      (e.elapsed_ms == null ? '顺序 ' + e.order : e.elapsed_ms + ' ms') + ' · ' + e.stage + ' · ' + e.kind +
-      (e.turn == null ? '' : ' · 第 ' + e.turn + ' 轮') + (e.engine_seq == null ? '' : ' · 事件 #' + e.engine_seq), 'line')));
+    el('timeline').replaceChildren(...r.timeline.map(timelineRow));
+    const finished = r.timeline.find(e => e.kind === 'interaction.finished');
+    const candidates = r.timeline.filter(e => e.kind === 'candidates.published').flatMap(e => e.data.items);
+    const ids = Object.values(finished?.data.visible_candidates || {}).flat();
+    el('current-candidates').hidden = !ids.length;
+    el('candidate-list').replaceChildren(...ids.map(id => {
+      const c = candidates.findLast(item => item.id === id) || {};
+      const fields = [c.name || id, id];
+      if (c.rating != null) fields.push('评分 ' + c.rating);
+      if (c.price_per_person != null) fields.push('人均 ' + c.price_per_person + ' 元');
+      if (c.exit_distance_m != null) fields.push('距出口 ' + c.exit_distance_m + ' 米');
+      if (c.local_specialty) fields.push('当地特色');
+      return make('li', fields.join(' · '));
+    }));
     el('recording-info').replaceChildren(make('pre', json(r.recording)), ...r.missing_data.map(m => make('p', m.field + ' · ' + m.reason, 'hint')));
     el('snapshot').textContent = json({config_sha256: r.config_sha256, config: r.config, task: r.task});
     status('已打开运行 ' + id + '。');

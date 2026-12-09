@@ -58,7 +58,7 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(self.request("/assets/tasks.js")[0], 200)
         _, library = self.request("/api/tasks")
         examples = {s["id"]: s for s in library["examples"]}
-        self.assertEqual(set(examples), {"weekend-open", "parked-wait"})
+        self.assertEqual(list(examples), ["weekend-open", "parked-wait", *[f"task-{n:02}" for n in range(1, 9)]])
         script = examples["weekend-open"]
         status, validation = self.request("/api/tasks/validate", script)
         self.assertEqual((status, validation["script"]), (200, script))

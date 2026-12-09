@@ -2,6 +2,8 @@
 
 从仓库根目录运行，Python 3.10+ 标准库即可。被测助手由 JSON 文件指定。每个配置使用同一段不可变 PCM、同一可信座位和一台新建的合成车机。
 
+需要验证 TASK-08 的抢话指代与逐样本续播时，运行 `python -m cabin audio --playback-fixture task-08`。事件、游标及边界见[分段播放接口](segmented-playback.md)。
+
 ## 两个可以直接比较的实验
 
 ```sh
