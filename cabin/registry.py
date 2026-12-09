@@ -37,7 +37,10 @@ for operation_id, spec in OPERATIONS.items():
 
 
 def initial_extensions(profile):
-    return {"windows": windows.initial(), "trip": navigation.initial(), "hvac": hvac.initial(profile)}
+    state = {"windows": windows.initial(), "trip": navigation.initial(), "hvac": hvac.initial(profile)}
+    if profile == "journey":
+        state["phone"] = {"last_contact": None, "calls": 0}
+    return state
 
 
 def normalize_arguments(operation_id, args):
@@ -53,6 +56,9 @@ def normalize_arguments(operation_id, args):
 
 
 def resolve(operation_id, args, state, seat, profile, *, plans=None):
+    if profile == "journey" and operation_id == "phone.call":
+        from .journey.fixtures import place_simulated_call
+        return place_simulated_call(args, state)
     if operation_id not in SERVICES:
         if profile == "basic" and operation_id in ("nav.search", "nav.start"):
             raise DomainError("offline", "基础配置模拟地图服务离线。")

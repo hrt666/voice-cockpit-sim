@@ -1,4 +1,4 @@
-"""Run a versioned text scenario with scripted tool calls; no model or audio."""
+"""Run a closed-loop passenger journey, or an explicit v1 trace for regression."""
 import argparse
 import json
 import sys
@@ -82,6 +82,11 @@ def run(scenario, trace_name, view="grouped"):
 
 
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # An explicit trace is the v1 regression interface. Ordinary runs use the live dialogue.
+    if not any(arg == "--trace" or arg.startswith("--trace=") for arg in argv):
+        from .journey.cli import main as journey_main
+        return journey_main(argv)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", type=Path)
     parser.add_argument("--trace", required=True)
