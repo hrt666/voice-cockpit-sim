@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from tempfile import TemporaryFile
 from typing import Callable
 
+from ..tasks.service import fingerprint
 from ..tasks.schema import MAX_BYTES, choice, identifier, object_fields, parse, string
 from .passengers import END_TEXT
 
@@ -14,6 +15,7 @@ from .passengers import END_TEXT
 class Provider:
     label: str
     decide: Callable[[dict], dict]
+    config_sha256: str | None = None
 
 
 def command_provider(argv, directory):
@@ -99,5 +101,5 @@ def load_providers(path):
         string(row["label"], "label", 80)
         decide = (command_provider(row[key], path.resolve().parent) if key == "command"
                   else fixture_provider(row[key]))
-        providers[name] = Provider(row["label"], decide)
+        providers[name] = Provider(row["label"], decide, fingerprint(row))
     return providers
