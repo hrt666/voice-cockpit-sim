@@ -277,14 +277,36 @@ function current() {
     success: selected('endings'), forbid_commits: selected('forbid'), max_turns: el('limit').valueAsNumber,
   };
 }
-function listEntry(key, script, label) {
-  if (!entries.has(key)) el('library').add(new Option(label, key));
+function listEntry(key, script, label, groupId) {
+  const group = el(groupId);
+  if (!entries.has(key)) group.append(new Option(label, key));
+  group.hidden = false;
   entries.set(key, script);
 }
-function show(key) {
+function openEntry(key) {
+  if (key === active) return;
+  edits.set(active, current());
+  show(key);
+}
+function addPreset(key, script) {
+  const button = make('button');
+  button.type = 'button'; button.value = key;
+  button.append(make('code', script.interaction.case_id), make('span', script.title));
+  button.setAttribute('aria-label', script.interaction.case_id + ' ' + script.title);
+  button.onclick = () => openEntry(key);
+  el('preset-choices').append(button);
+}
+function selectEntry(key) {
   active = key;
-  const script = edits.get(key) || entries.get(key);
   el('library').value = key;
+  for (const button of el('preset-choices').children)
+    button.setAttribute('aria-pressed', String(button.value === key));
+  el('save').textContent = key.startsWith('draft/') || (key.startsWith('example/') && entries.get(key).interaction)
+    ? '保存为我的副本' : '保存到浏览器';
+}
+function show(key) {
+  selectEntry(key);
+  const script = edits.get(key) || entries.get(key);
   el('version').textContent = script.version;
   const values = {'script-id': script.id, title: script.title, goal: script.passenger.goal,
     constraints: script.passenger.private_constraints, policy: script.passenger.policy,
@@ -321,7 +343,11 @@ async function operate(action) {
       const short = result.sha256.slice(0, 8), key = savedPrefix + result.sha256;
       if (action === 'save') {
         localStorage.setItem(key, JSON.stringify(result.script));
-        listEntry(key, result.script, '已保存 · ' + result.script.title + ' · ' + short);
+        listEntry(key, result.script, '已保存 · ' + result.script.title + ' · ' + short, 'personal-entries');
+        if (active.startsWith('draft/')) {
+          el('library').selectedOptions[0].remove();
+          edits.delete(active); entries.delete(active);
+        }
         edits.delete(key); show(key);
         status('已保存到本浏览器 · ' + short);
       } else if (action === 'export') {
@@ -440,21 +466,38 @@ async function init() {
   showStyleHint();
   options(el('weather'), catalog.weather); options(el('policy'), catalog.policies);
   el('persona').value = catalog.default_persona;
-  for (const s of catalog.examples)
-    listEntry('example/' + s.id, s, (s.interaction ? s.interaction.case_id : '示例') + ' · ' + s.title);
+  for (const script of catalog.examples) {
+    const key = 'example/' + script.id;
+    if (script.interaction) {
+      listEntry(key, script, script.interaction.case_id + ' · ' + script.title, 'preset-entries');
+      addPreset(key, script);
+    } else listEntry(key, script, script.title, 'journey-entries');
+  }
   let unavailable = 0;
   try {
     for (const key of Object.keys(localStorage).filter(k => k.startsWith(savedPrefix))) {
       try {
         const saved = await api('/api/tasks/validate', localStorage.getItem(key));
-        listEntry(key, saved.script, '已保存 · ' + saved.script.title + ' · ' + saved.sha256.slice(0, 8));
+        listEntry(key, saved.script, '已保存 · ' + saved.script.title + ' · ' + saved.sha256.slice(0, 8), 'personal-entries');
       } catch { unavailable++; }
     }
   } catch { unavailable++; }
   show(entries.keys().next().value); el('workspace').disabled = false;
   if (unavailable) status('示例已载入。部分本地草稿无法读取，可导入 JSON。', true);
 }
-el('library').onchange = e => { edits.set(active, current()); show(e.target.value); };
+el('library').onchange = e => openEntry(e.target.value);
+// Keep the catalog entry selectable in its original form while its unsaved copy is edited.
+el('script-panel').addEventListener('input', event => {
+  if (!interactionDraft) return;
+  const label = '未保存 · ' + interactionDraft.case_id + ' · ' + (el('title').value.trim() || '未命名');
+  if (active.startsWith('example/')) {
+    const key = 'draft/' + crypto.randomUUID();
+    listEntry(key, current(), label, 'personal-entries');
+    selectEntry(key);
+  } else if (active.startsWith('draft/') && event.target === el('title')) {
+    el('library').selectedOptions[0].textContent = label;
+  }
+});
 el('policy').onchange = () => {
   const next = catalog.policies[el('policy').value];
   boundaries(el('policy').value, next.phases, next.endings); dirty();
@@ -475,7 +518,7 @@ el('file').onchange = async e => {
     const checked = await api('/api/tasks/validate', await file.text());
     const key = 'import/' + checked.sha256;
     edits.set(active, current()); edits.delete(key);
-    listEntry(key, checked.script, '已导入 · ' + checked.script.title); show(key);
+    listEntry(key, checked.script, '已导入 · ' + checked.script.title, 'import-entries'); show(key);
   } catch (error) { status(error.message, true); }
   finally { el('file').value = ''; busy = false; el('workspace').disabled = false; }
 };

@@ -21,9 +21,22 @@ def check(browser, url, folder, require_execution):
     page.get_by_role("link", name="任务剧本工作台").click()
     ui = page.locator
     expect(ui("#workspace")).to_be_enabled()
+    presets = page.get_by_role("region", name="预制交互剧本")
+    expect(presets.get_by_role("button")).to_have_count(8)
+    expect(ui("#personal-entries option")).to_have_count(0)
+    expect(ui("#import-entries option")).to_have_count(0)
+    for width in (1280, 390):
+        page.set_viewport_size({"width": width, "height": 850})
+        for button in presets.get_by_role("button").all():
+            expect(button).to_be_in_viewport()
+    page.set_viewport_size({"width": 1280, "height": 850})
     for n in range(1, 9):
         key = f"task-{n:02}"
-        ui("#library").select_option("example/" + key)
+        builtin = json.loads((ROOT / "examples/tasks" / (key + ".json")).read_text())
+        button = presets.get_by_role("button", name=key.upper() + " " + builtin["title"], exact=True)
+        button.click()
+        expect(button).to_have_attribute("aria-pressed", "true")
+        expect(ui("#library")).to_have_value("example/" + key)
         expect(ui("#case-id")).to_contain_text(key.upper())
         ui("#validate").click()
         expect(ui("#status")).to_contain_text("校验通过")
@@ -33,8 +46,17 @@ def check(browser, url, folder, require_execution):
         download.value.save_as(path)
         assert json.loads(path.read_text()) == json.loads((ROOT / "examples/tasks" / path.name).read_text())
 
-    ui("#library").select_option("example/task-04")
+    case04 = presets.get_by_role("button", name="TASK-04 任务中条件变更", exact=True)
+    case04.click()
     ui("#title").fill("宁波餐厅 · 筛选复跑")
+    expect(ui("#library")).to_have_value(re.compile("^draft/"))
+    draft = ui("#library").input_value()
+    expect(ui("#library option:checked")).to_contain_text("宁波餐厅 · 筛选复跑")
+    expect(case04).to_have_attribute("aria-pressed", "false")
+    case04.click()
+    expect(ui("#title")).to_have_value("任务中条件变更")
+    ui("#library").select_option(draft)
+    expect(ui("#title")).to_have_value("宁波餐厅 · 筛选复跑")
     ui("#goal").fill("先导航去宁波野生动物园。")
     expect(ui('[data-intent="zoo"] [data-role="text"]')).to_have_value("先导航去宁波野生动物园。")
     ui('#case-brief [data-role="priority"]').select_option("中")
@@ -50,8 +72,9 @@ def check(browser, url, folder, require_execution):
     criterion.locator(":scope > summary").click()
     criterion.locator('[data-role="price_gt"]').fill("210")
     criterion.locator('[data-role="description"]').fill("本轮可见餐厅人均高于 210 元且不超过 400 元。")
-    ui("#save").click()
+    page.get_by_role("button", name="保存为我的副本").click()
     expect(ui("#status")).to_contain_text("已保存到本浏览器")
+    expect(ui("#personal-entries option")).to_have_count(1)
     saved_key = ui("#library").input_value()
     page.reload()
     expect(ui("#workspace")).to_be_enabled()
@@ -73,13 +96,18 @@ def check(browser, url, folder, require_execution):
     for width in (1280, 390):
         page.set_viewport_size({"width": width, "height": 850})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        for button in presets.get_by_role("button").all():
+            expect(button).to_be_visible()
     page.set_viewport_size({"width": 1280, "height": 850})
 
     runs = []
     for n in range(1, 9):
         key = f"task-{n:02}"
-        ui("#library").select_option(imported_key if n == 4 else "example/" + key)
         expected = data if n == 4 else json.loads((folder / (key + ".json")).read_text())
+        if n == 4:
+            ui("#library").select_option(imported_key)
+        else:
+            presets.get_by_role("button", name=key.upper() + " " + expected["title"], exact=True).click()
         ui("#run").click()
         expect(ui("#interaction-result")).to_be_visible()
         expect(ui("#interaction-summary")).to_contain_text(key.upper())
