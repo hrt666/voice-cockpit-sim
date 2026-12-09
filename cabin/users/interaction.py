@@ -58,8 +58,11 @@ class _Observed:
                 if current and current["data"]["revision"] == data["revision"]:
                     del self.pending[data["task_id"]]
             elif kind in ("speech.started", "speech.resumed"):
+                self.stopped.pop(data["playback_id"], None)
                 self.playing[data["scope"]] = (data["playback_id"], None)
             elif kind in ("speech.segment", "speech.interrupted", "speech.finished"):
+                if kind == "speech.finished":
+                    self.stopped.pop(data["playback_id"], None)
                 scope = data["scope"]
                 current = self.playing.get(scope)
                 if not current or current[0] != data["playback_id"]:
@@ -74,9 +77,15 @@ class _Observed:
                     self.playing[scope] = (current[0], row)
                     self.feedback[scope] = row
                 else:
+                    if kind == "speech.interrupted":
+                        cursor = data.get("cursor") or {}
+                        if (data.get("observation") != "sink_acknowledged_pcm"
+                                or cursor.get("playback_id") != current[0]
+                                or data.get("remaining_samples", 0) <= 0):
+                            continue
+                        if current[1] is not None:
+                            self.stopped[current[0]] = (self.source[current[1]["order"]], row)
                     del self.playing[scope]
-                    if kind == "speech.interrupted" and current[1] is not None:
-                        self.stopped[self.source[current[1]["order"]]] = row
 
     def window(self, when):
         kind, scope = when["kind"], when.get("thread", when.get("scope"))
@@ -138,8 +147,8 @@ class _Observed:
             return [r for r in self.segments if r["data"].get("playback_id") == chosen["playback_id"]
                     and r["data"].get("item_id") and r["data"]["item_id"] != chosen["item_id"]]
         if kind == "interrupted_cursor":
-            row = self.stopped.get(source)
-            return [row] if row else []
+            stops = [row for step, row in self.stopped.values() if step == source]
+            return stops if len(stops) == 1 else []
         if kind == "current_route":
             # The passenger can ask about a route already requested, even while
             # navigation is pending. This provides no claim of tool completion.
@@ -175,11 +184,12 @@ def choose_utterance(intents, timeline, *, now_ms, seed=0):
             if not all(references):
                 continue
             anchors = sorted({r["order"] for group in references for r in group})
+            cause = max(trigger or 0, anchors[-1]) if when["kind"] == "any" and anchors else trigger
             # Opportunity-specific requests take precedence over flexible ones;
             # independent goals and alternative phrasings vary reproducibly.
             priority = (goal.get("optional", False), when["kind"] == "any",
                         _rank(seed, key), _rank(seed, key, index))
             decision = {"step_id": key, "option_index": index, "text": option["text"], "addressee": audience,
-                        "actions": deepcopy(actions), "trigger_order": trigger, "reference_orders": anchors}
+                        "actions": deepcopy(actions), "trigger_order": cause, "reference_orders": anchors}
             choices.append((priority, decision))
     return min(choices, key=lambda x: x[0])[1] if choices else None

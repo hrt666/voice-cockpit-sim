@@ -90,10 +90,18 @@ class InteractionPassengerTests(unittest.TestCase):
         resume = [goal("resume", "继续听。", after=["plot"],
                        ref={"kind": "interrupted_cursor", "from": "movies"})]
         self.assertIsNone(j.choose(resume))
-        stop = j.emit("speech.interrupted", scope="movies", playback_id="p", cursor={"segment": 1})
-        self.assertEqual(j.choose(resume)["reference_orders"], [stop])
+        pause = {"scope": "movies", "playback_id": "p", "remaining_samples": 320,
+                 "cursor": {"playback_id": "p", "pause_id": 1, "consumed_samples": 320}}
+        j.emit("speech.interrupted", **pause, observation="requested")
+        self.assertIsNone(j.choose(resume))
+        stop = j.emit("speech.interrupted", **pause, observation="sink_acknowledged_pcm")
+        decision = j.choose(resume)
+        self.assertEqual((decision["trigger_order"], decision["reference_orders"]), (stop, [stop]))
         j.said("resume")
         j.emit("speech.resumed", step_id="movies", scope="movies", playback_id="p")
+        duplicate = goal("again", "再继续。", after=["plot"],
+                         ref={"kind": "interrupted_cursor", "from": "movies"})
+        self.assertIsNone(j.choose([duplicate]))
         current = [goal("next", "那这部呢？", "playback_active", "movies", ["resume"],
                         ref={"kind": "heard_current", "from": "movies"})]
         self.assertIsNone(j.choose(current))
