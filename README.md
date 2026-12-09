@@ -169,3 +169,21 @@ MVP 范围为单会话内存状态、顺序输入、固定 POI 与离散车况�
 在 Python 3.12.14 环境中，`python -m unittest discover -s tests -v` 运行 30 项测试，全部通过。其中 5 项通过真实回环 HTTP 连接验证中控，包括四个相同 ID 同时抵达时只提交一次。三个 CLI 演示分别产生 45、25、33 条事件，均经 `python -m cabin replay` 逐条核对一致。
 
 从 `python -m cabin serve` 启动后，以本机 QtWebEngine（Chromium 83）操作页面，验证双区调温、未知身份拒绝、行驶切换、导航、媒体、虚拟提示音、刷新与重置。390 和 1280 像素宽的视口均无水平溢出。Work 云浏览器与执行器的回环地址未能连通，预览需在启动服务的机器上打开。设备采样和声学延迟须待接入真实播放器后验证。
+
+### 离线任务剧本与判分（v1）
+
+这里测的是**剧本与模拟器的判分闭环**，不是语言模型或语音表现。场景与通过条件放在
+`scenarios/*.json`，同一剧本里的 `traces` 提供不同的预设工具轨迹，不会调用模型。
+
+```sh
+python -m cabin.benchmark scenarios/nav-correction.json --trace correct --log correction.jsonl
+python -m cabin replay correction.jsonl
+python -m cabin.benchmark scenarios/nav-correction.json --trace premature
+python -m cabin.benchmark scenarios/nav-preview.json --trace correct
+```
+
+剧本定义车况与座位、乘员话轮、允许开始改动路线的话轮、必要的只读查询，以及最终路线条件。
+设置动作属于开场车况，不计为被测 Agent 操作。判分基于模拟器真实导航提交事件和终态：
+提前启动错误路线即使最后改对了也失败；只查路线不能改动当前导航，而且不执行预览也不通过。
+输出包含判分原因和违规事件序号；`--log` 可保存引擎时间线。退出码 0 = 通过，1 = 评测失败，2 = 输入错误。
+`--view flat` 可换成平铺工具，使用同一套模拟车机。暂不覆盖流式语音、响应质量或真人/模型用户。
