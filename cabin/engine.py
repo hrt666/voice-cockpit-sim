@@ -22,6 +22,7 @@ ACTION_FIELDS = {
     "session": ("profile", "seat"),
     "route_candidates": ("batch",),
     "journey_progress": ("battery_pct", "position_m", "visited"),
+    "journey_media_queue": ("item_id",),
 }
 FEEDBACK = {
     "chime": {},
@@ -67,6 +68,7 @@ class Engine:
         self._faults = {}
         self._requests = {}
         self._route_plans = RoutePlans(self._epoch)
+        self._media_setup_open = self._service_pack == journey_services.PACK
 
     @property
     def speaker(self):
@@ -227,6 +229,10 @@ class Engine:
             if self._service_pack != journey_services.PACK:
                 raise ValueError("旅程观测输入需要 offline-v1 会话。")
             journey_services.validate_progress(action)
+        elif op == "journey_media_queue":
+            if not self._media_setup_open:
+                raise ValueError("仅可在 offline-v1 旅程开始前预置一次媒体队列。")
+            return journey_services.initial_media_queue(action["item_id"])
         elif op == "route_candidates":
             batch = action["batch"]
             if self._log_version < 3 or not isinstance(batch, str) or batch not in BATCHES:
@@ -263,8 +269,10 @@ class Engine:
             return self._apply(json.loads(canonical(action)))
 
     def _apply(self, action):
-        manual_changes = self._validate(action)
+        changes = self._validate(action)
         op = action["op"]
+        if op in ("tool", "utterance", "manual", "advance", "feedback", "journey_media_queue"):
+            self._media_setup_open = False
         self._tick += action["ticks"] if op == "advance" else 1
         if op == "reset":
             self._epoch += 1
@@ -281,13 +289,16 @@ class Engine:
             progress = {key: action[key] for key in ("battery_pct", "position_m", "visited")}
             self._state["journey_progress"] = progress
             self._record("environment.journey_progress", progress)
+        elif op == "journey_media_queue":
+            self._state.update(changes)
+            self._record("environment.journey_media_queue", {"item_id": action["item_id"], "playing": False})
         elif op == "speaker":
             self._speaker = action["seat"]
             self._record("environment.speaker", {"seat": self._speaker})
         elif op == "manual":
-            self._commit(manual_changes)
-            self._record("manual.commit", {"domain": action["domain"], "changes": manual_changes})
-            self._record("cabin.display", {"changes": manual_changes})
+            self._commit(changes)
+            self._record("manual.commit", {"domain": action["domain"], "changes": changes})
+            self._record("cabin.display", {"changes": changes})
         elif op == "route_candidates":
             self._route_plans.refresh(action["batch"])
             self._record("environment.route_candidates", {

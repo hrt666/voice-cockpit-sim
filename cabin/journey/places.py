@@ -58,6 +58,12 @@ for pid, name, x, city, cuisine, rating, price, local, seafood, dishes, exit_id 
                    "source": "fixture"}
 
 
+def place_catalog():
+    """Return detached display metadata keyed by stable, routable POI IDs."""
+    return {poi_id: {"id": poi_id, "title": row[0], "category": row[2]}
+            for poi_id, row in PLACES.items()}
+
+
 def coordinate(poi_id):
     if not isinstance(poi_id, str) or poi_id not in PLACES:
         raise DomainError("unknown_poi", "夹具中没有这个地点编号。")

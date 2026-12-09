@@ -60,6 +60,21 @@ assert call("energy.range", {})["result"]["arrival_pct"] == 24
 | TASK-07 | `scope="near_poi",near_poi="west_lake",cuisine="杭帮菜",sort_by="distance"` 时前两项为 `hz_lotus`、`hz_tea_house`。用 `trip.cancel` 单独取消导航，`cabin.get` 可读回本侧空调仍为 23℃。 |
 | TASK-08 | 例如 `kind="movie",query="科幻",min_year=2023,min_rating=8.5` 首批为 `film_lantern`、`film_tide`。详情需具体 `item_id`。宿主只把实际播到的 ID 交给指代逻辑。继续听和推荐下一批是两个不同动作。 |
 
+### 初始媒体队列与地点目录
+
+运行宿主在 TASK-01 副本的 `interaction.fixture.setup` 指定可选 `media_item`，例如 `{"media_item":"tao_simple"}`。保留空 setup 时，普通开局的播放器为 `{"item_id":null}`、`playing=false`。模块 5 在保存 `initial_state` 之前，仅在有该字段时设置队列。
+
+```python
+setup = script["interaction"]["fixture"]["setup"]
+if "media_item" in setup:
+    engine.apply({"op": "journey_media_queue", "item_id": setup["media_item"]})
+initial_state = engine.inspect()["state"]
+```
+
+该动作在启用 `offline-v1` 的新会话或重置后可调用一次，接受已知的个人歌曲或乐队曲目编号。仅加载对应固定队列和当前曲目，保留暂停和原音量。引擎记录 `environment.journey_media_queue`，不会为预置伪造助手的 `tool.commit`。seed=7 若先全览地图再选“下一首”，预置 `tao_simple` 后首笔媒体提交将切为 `tao_friend`（《普通朋友》）。空队列直接调用 `media.next` 仍返回 `no_media_queue`。编排可选择根据 `requires: media_queue` 跳过不满足前提的乘员说法。重置会移除预置，旧日志无需新增字段。
+
+模块 6 可导入 `from cabin.journey.places import place_catalog, PLACES`。推荐 `place_catalog()[poi_id]`，每项均含 `id`、`title`、`category`，为独立的可序列化快照。既有 `PLACES` 兼容按 ID 索引的六元组 `(title, address, category, x_m, y_m, parent_id)`。主键与 `poi.details.result.id`、行程的 `destination/stops` 相同，标题对应 `poi.details.result.name`。例如 `service_coffee` 对应“晴川咖啡”／“咖啡”，`nb_tide_house` 对应“潮汐甬味馆”／“餐厅”，`nb_tide_house_parking` 对应其“停车场”。标题和类别用于展示或分类；同名或同类候选要用 ID 区分，找不到的 ID 应保留原值和未知状态。
+
 ### 实跑
 
 在仓库根目录用 Python 3.10+ 运行。下例从普通 CLI 建立测试会话，提交本侧按摩并读回。
@@ -72,7 +87,7 @@ cat > /tmp/cabin-services-input.jsonl <<'JSONL'
 JSONL
 python -m cabin run /tmp/cabin-services-input.jsonl --log /tmp/cabin-services-events.jsonl
 python -m cabin replay /tmp/cabin-services-events.jsonl
-python -m unittest tests.test_offline_task_services tests.test_offline_service_entrypoints -v
+python -m unittest tests.test_offline_task_services tests.test_offline_service_entrypoints tests.test_journey_fixture_setup -v
 python -m unittest discover -s tests -q
 ```
 

@@ -53,7 +53,7 @@ OPS = {
 
 
 def get_item(item_id):
-    if item_id not in ITEMS:
+    if not isinstance(item_id, str) or item_id not in ITEMS:
         raise DomainError("unknown_item", "本地内容库里没有这项。")
     return {"id": item_id, **ITEMS[item_id]}
 

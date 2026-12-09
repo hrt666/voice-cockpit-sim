@@ -15,6 +15,14 @@ def initial():
     return {**controls.initial(), "journey_progress": {"position_m": 0, "battery_pct": 49, "visited": []}}
 
 
+def initial_media_queue(item_id):
+    """Select the existing music queue and its cursor for a paused fixture."""
+    item = content.get_item(item_id)
+    if item["kind"] not in ("track", "band"):
+        raise ValueError("初始音乐队列需要已知的歌曲编号。")
+    return {"player": {"item_id": item_id}}
+
+
 def validate_progress(action):
     battery, position, visited = (action[key] for key in ("battery_pct", "position_m", "visited"))
     if type(battery) is not int or not 0 <= battery <= 100 or type(position) is not int:
