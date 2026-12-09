@@ -1,4 +1,5 @@
 import {displayValue, metricNames, reportSides, sourceName, statusName} from './replay-model.js';
+import {isInteraction} from './interaction-replay.js';
 
 const byId = id => document.getElementById(id);
 const make = (tag, text, className) => {
@@ -9,7 +10,7 @@ const make = (tag, text, className) => {
 };
 const entries = new Map(), localAudio = [];
 let sides = [], turn = 1, point = null, revision = 0, imported = 0;
-const clocks = {minute: '模拟分钟', ms: '宿主经过时间（ms）', frame: '输出音轨位置（ms）', order: '事件序号'};
+const clocks = {minute: '模拟分钟', virtual: '交互虚拟时间（ms）', ms: '宿主经过时间（ms）', frame: '输出音轨位置（ms）', order: '事件序号'};
 const runId = /^[a-f0-9]{32}$/;
 
 function message(text, error = false) {
@@ -38,10 +39,23 @@ function setPicks(a, b) {
   fillPicker('run-b', b === a ? '' : b, a);
   byId('run-b').disabled = !a;
 }
+async function openReport(report, archiveId) {
+  if (!isInteraction(report)) return reportSides(report);
+  let result;
+  if (archiveId) {
+    result = await get('/api/replay/runs/' + archiveId + '/interaction');
+  } else {
+    const response = await fetch('/api/replay/interaction', {method: 'POST',
+      headers: {'Content-Type':'application/json'}, body: JSON.stringify(report)});
+    result = await response.json();
+    if (!response.ok) throw Error(result.error || '无法核对交互报告。');
+  }
+  return reportSides(report, result.evaluation);
+}
 async function read(key) {
   const entry = entries.get(key);
   if (!entry.side) {
-    entry.side = reportSides(await get('/api/experiments/runs/' + key))[0];
+    entry.side = (await openReport(await get('/api/experiments/runs/' + key), key))[0];
     entry.side.archivedId = key;
   }
   return entry.side;
@@ -125,9 +139,19 @@ function outcome(side, i) {
   const observations = side.commitCount == null ? [count] : [requests + ' 次工具请求', count,
     claims ? claims + ' 条完成声明' : replies ? replies + ' 条答复文本' : '未记录答复文本'];
   pad.append(make('strong', side.title), make('p', [execution, side.ending, ...observations].filter(Boolean).join(' · ')));
-  const why = make('ul', undefined, 'reasons');
+  const why = make('ul', undefined, 'reasons'), verified = make('ul', undefined, 'reasons');
   for (const r of side.reasons) {
     const item = make('li', r.text);
+    if (r.id) item.dataset.checkId = r.id;
+    for (const order of r.orders || []) {
+      const go = make('button', '事件 ' + order, 'jump-link');
+      go.type = 'button';
+      go.onclick = () => {
+        pickTime('order', order);
+        byId('timeline-title').scrollIntoView({block:'start'});
+      };
+      item.append(' ', go);
+    }
     if (r.turn || r.order) {
       const go = make('button', '定位证据', 'jump-link');
       go.type = 'button'; go.onclick = () => {
@@ -137,9 +161,10 @@ function outcome(side, i) {
       };
       item.append(' ', go);
     }
-    why.append(item);
+    (r.status === 'passed' ? verified : why).append(item);
   }
-  pad.append(why);
+  if (why.childElementCount) pad.append(why);
+  if (verified.childElementCount) pad.append(details('已核对 ' + verified.childElementCount + ' 项', verified));
   if (side.inputHash) pad.append(make('p', side.hashLabel + ' · ' + side.inputHash, 'digest'));
   if (side.runId) pad.append(make('p', '运行 ' + side.runId, 'digest'));
   if (side.archivedId) {
@@ -174,7 +199,8 @@ function eventItem(row, active) {
   const ref = [row.order != null && '事件 ' + row.order, row.seq != null && '账本 #' + row.seq,
     Number.isFinite(row.ms) && row.ms + ' ms', row.origin === 'tool_gate' && '工具入口', row.id].filter(Boolean).join(' · ');
   head.append(make('strong', row.label, 'event-label' + (row.kind === 'commit' ? ' event-commit' : '')));
-  if (ref) head.append(make('small', ref, 'replay-ref'));
+  const timeRef = [ref, Number.isFinite(row.virtual) && '虚拟 ' + row.virtual + ' ms'].filter(Boolean).join(' · ');
+  if (timeRef) head.append(make('small', timeRef, 'replay-ref'));
   li.append(head);
   if (row.text) li.append(make('p', row.text, 'event-text'));
   if (row.note) li.append(make('p', row.note, 'event-note'));
@@ -302,6 +328,7 @@ function audioPanel(side, i) {
     pair.append(make('dt', name), make('dd', value ? [time, delta, ref, value.basis].filter(Boolean).join(' · ') : '未采集')); metrics.append(pair);
   }
   panel.append(metrics);
+  if (side.interaction) panel.append(make('p', '交互虚拟时间与模拟播放端消费的样本可在证据时间线定位。扬声器和麦克风的声学指标单独显示。', 'subtle'));
   for (const [name, data] of [['输入录音',side.input], ['输出录音',side.output]]) {
     const div = make('div', undefined, 'recording'); div.append(make('strong', name, 'event-label'));
     if (!data) {
@@ -360,7 +387,7 @@ byId('report-file').onchange = async e => {
   try {
     const added = [];
     for (const file of files) {
-      const parsed = reportSides(JSON.parse(await file.text()));
+      const parsed = await openReport(JSON.parse(await file.text()));
       for (const side of parsed) added.push(['file-' + (++imported), {side, label:file.name + ' · ' + side.name}]);
     }
     if (!added.length) return;

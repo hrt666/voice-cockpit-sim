@@ -28,7 +28,7 @@
 
 ## 兼容与复验
 
-「打开报告文件」支持 `cabin.experiment-run.v1`、模块 3 的 `cabin.task-run.v1`、`journey.v1`、模块 2 的 `cabin.audio.v1` 和含已完成报告的 `cabin.user-run.v1` 快照。文件在本页解析。浏览历史只读取既有实验和录音，刷新可按 URL 中的 run ID 重新打开。
+「打开报告文件」支持 `cabin.experiment-run.v1`、模块 3 的 `cabin.task-run.v1`、`journey.v1`、模块 2 的 `cabin.audio.v1` 和含已完成报告的 `cabin.user-run.v1` 快照。旧格式文件在本页解析。八场景交互报告由同一回环服务在内存中重验。相关证据、评分和复验方式见[交互证据评测](interaction-evaluation.md)。浏览历史只读取既有实验和录音，刷新可按 URL 中的 run ID 重新打开。
 
 ```sh
 python -m unittest discover
