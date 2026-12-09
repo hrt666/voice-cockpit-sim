@@ -50,9 +50,6 @@ class Session:
                                             "data": {k: deepcopy(v) for k, v in data.items() if k in PUBLIC_FIELDS}})
         if kind == "tool.commit" and "player" in data["changes"]:
             item = data["changes"]["player"]["item_id"]
-            self.passenger_timeline.append({"kind": kind, "order": row["order"],
-                                            "data": {"virtual_ms": self.clock.now,
-                                                     "changes": {"player": {"item_id": item}}}})
             self.journal.emit("world.media_queue", row["order"], item_id=item, available=item is not None)
         if row["kind"] == "task.pending":
             self.started_by[row["order"]] = row["data"]["cause_order"]

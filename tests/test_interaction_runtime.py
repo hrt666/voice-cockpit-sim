@@ -53,7 +53,7 @@ class InteractionTests(unittest.TestCase):
         session.run()
         self.assertIn("task.result_ready", {r["kind"] for r in session.journal.rows})
         for row in session.passenger_timeline:
-            self.assertNotIn(row["kind"], {"task.result_ready", "task.result_received", "candidates.published"})
+            self.assertNotIn(row["kind"], {"task.result_ready", "task.result_received", "candidates.published", "tool.commit"})
             self.assertFalse({"result", "args", "acceptance", "forbidden", "setup"} & row["data"].keys())
         movie = self.report(8)
         turn = next(e for e in movie["timeline"] if e["kind"] == "user.utterance" and
