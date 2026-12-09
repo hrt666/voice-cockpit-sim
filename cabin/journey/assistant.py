@@ -131,7 +131,7 @@ def displayed_cards(values):
 class StdioAssistant:
     """One JSON line each way. No process launch, network, private labels or log replay."""
     def respond(self, text, dash, call):
-        from .runner import TOOL_ARGUMENTS
+        from .tools import TOOL_ARGUMENTS
         send({"type": "turn", "text": text, "dashboard": asdict(dash), "tools": TOOL_ARGUMENTS})
         while True:
             line = sys.stdin.readline()
