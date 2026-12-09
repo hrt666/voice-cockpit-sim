@@ -40,16 +40,18 @@ class _Observed:
                 self.start = order
             elif kind == "user.utterance" and source:
                 self.said[source] = row
-                anchors = data.get("reference_orders", [])
-                self.references[source] = [s for s in self.segments if s["order"] in anchors]
-                # Reconstruct the passenger's own earlier referent on replay when
-                # the host recorded only the spoken option and the public journal.
-                for option in goals.get(source, {}).get("options", []):
-                    if option["text"] == data.get("text"):
-                        refs = [a["args"]["ref"] for a in option["actions"] if "ref" in a["args"]]
-                        if refs:
-                            self.references[source] = [r for ref in refs for r in self.reference(ref)]
-                        break
+                if "reference_orders" in data:
+                    anchors = set(data["reference_orders"])
+                    self.references[source] = [r for r in self.segments if r["order"] in anchors]
+                else:
+                    # A text-only history can recover an earlier decision only
+                    # when its exact spoken option can be identified.
+                    options = goals.get(source, {}).get("options", [])
+                    matches = [o for i, o in enumerate(options) if o["text"] == data.get("text")
+                               and data.get("option_index", i) == i]
+                    if len(matches) == 1:
+                        refs = [a["args"]["ref"] for a in matches[0]["actions"] if "ref" in a["args"]]
+                        self.references[source] = [r for ref in refs for r in self.reference(ref)]
             elif kind == "task.pending":
                 self.pending[data["task_id"]] = row
                 self.feedback.pop(data["scope"], None)

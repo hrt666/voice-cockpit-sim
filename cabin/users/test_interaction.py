@@ -131,6 +131,26 @@ class InteractionPassengerTests(unittest.TestCase):
         another["id"] = "again"
         self.assertIsNone(j.choose([another]))
 
+    def test_duplicate_spoken_options_preserve_the_actual_passenger_reference(self):
+        j = Journal()
+        j.said("list")
+        j.play("list", "food", "p")
+        j.heard("list", "food", "p", 1, "first", "评分4.7分。")
+        second = j.heard("list", "food", "p", 2, "second", "评分4.8分。", remaining=0)
+        ask = goal("price", "那家呢？", after=["list"], ref={"kind": "by_rating", "from": "list", "rating": 4.7})
+        other = deepcopy(ask["options"][0])
+        other["actions"][0]["args"]["ref"]["rating"] = 4.8
+        ask["options"].append(other)
+        again = goal("again", "就去那家。", after=["price"], ref={"kind": "last_asked", "from": "price"})
+        for recorded, expected in [({"reference_orders": [second]}, [second]), ({"option_index": 1}, [second]),
+                                   ({"reference_orders": []}, None), ({}, None)]:
+            with self.subTest(recorded=recorded):
+                history = deepcopy(j)
+                history.said("price", "那家呢？", **recorded)
+                history.emit("reference.resolved", step_id="price", item_id="first")
+                decision = history.choose([ask, again])
+                self.assertEqual(decision["reference_orders"] if decision else None, expected)
+
     def test_passenger_and_backchannel_need_their_own_window_and_carry_no_actions(self):
         j = Journal()
         j.said("company")
