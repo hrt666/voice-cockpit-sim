@@ -10,7 +10,7 @@
 <script src="/assets/experiments.js" defer></script>
 </head>
 <body>
-<header><div class="bar"><strong class="brand">座舱实验台</strong><nav aria-label="工作台"><a href="/">座舱控制台</a><a href="/tasks">任务剧本</a><a href="/experiments" aria-current="page">实验运行台</a></nav><span class="local">本机模拟</span></div></header>
+<header><div class="bar"><strong class="brand">座舱实验台</strong><nav aria-label="工作台"><a href="/">座舱控制台</a><a href="/tasks">任务剧本</a><a href="/experiments" aria-current="page">实验运行台</a><a href="/replay">评测与回放</a></nav><span class="local">本机模拟</span></div></header>
 <main>
   <div class="hero"><h1>实验运行台</h1><p>给一个场景配置输入和助手，用实际车机提交比较每次运行。</p></div>
   <div class="layout">
@@ -51,7 +51,7 @@
   <p id="status" role="status" aria-live="polite">正在载入实验配置…</p>
   <section class="box" id="batch" hidden><div class="head"><h2>本批结果</h2><span id="batch-count" class="hint"></span></div><div id="batch-rows" class="pad"></div></section>
   <section class="box result" id="report" hidden aria-labelledby="report-title">
-    <div class="head"><h2 id="report-title">运行详情</h2><a id="download">下载报告 JSON</a></div>
+    <div class="head"><h2 id="report-title">运行详情</h2><div class="actions report-links"><a id="open-replay" href="/replay">评测与回放</a><a id="download">下载报告 JSON</a></div></div>
     <div class="pad"><div id="outcome"></div><div class="digest" id="identity"></div>
       <p id="comparison"></p><div id="problems"></div>
       <details open><summary>车机提交</summary><div id="commits"></div></details>
