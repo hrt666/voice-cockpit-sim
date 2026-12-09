@@ -50,6 +50,40 @@ class InteractionScriptTests(unittest.TestCase):
         self.assertIn("陶喆", spec["example"])
         self.assertIn("XXXXX", spec["example"])
 
+    def test_only_next_track_depends_on_the_selected_media_queue(self):
+        script = case(1)
+        spec = script["interaction"]
+        self.assertEqual(spec["fixture"]["setup"], {"media_item": "tao_simple"})
+        self.assertTrue(all("media_item" not in case(i)["interaction"]["fixture"]["setup"] for i in range(2, 9)))
+        for invalid in ("news_chip", "film_tide", "missing", True, ""):
+            bad = deepcopy(script)
+            bad["interaction"]["fixture"]["setup"]["media_item"] = invalid
+            with self.assertRaisesRegex(ValueError, "media_item"):
+                validate(bad)
+        spec["fixture"]["setup"]["media_item"] = "band_paper"
+        self.assertIs(validate(script), script)
+        del spec["fixture"]["setup"]["media_item"]
+        self.assertIs(validate(script), script)
+        self.assertEqual(goal(spec, "another")["after"], ["policy"])
+        options = goal(spec, "another")["options"]
+        self.assertEqual([(o["text"], o.get("requires")) for o in options], [
+            ("下一首", "media_queue"), ("地图放大点", None), ("放《普通朋友》", None), ("车里的灯都打开", None)])
+        self.assertEqual([(g["id"], o["text"]) for g in spec["intents"] for o in g["options"] if "requires" in o],
+                         [("another", "下一首")])
+        options[0]["requires"] = "song_mentioned"
+        with self.assertRaisesRegex(ValueError, "requires"):
+            validate(script)
+        del options[0]["requires"]
+        self.assertEqual(validate(script), script)
+
+    def test_original_song_placeholder_is_private_to_the_authoring_example(self):
+        spec = case(1)["interaction"]
+        self.assertIn("放《某歌曲》", spec["example"])
+        self.assertNotIn("某歌曲", json.dumps(spec["intents"], ensure_ascii=False))
+        song, = [o for o in goal(spec, "another")["options"] if o["actions"][0]["act"] == "media.song"]
+        self.assertEqual(song["text"], "放《普通朋友》")
+        self.assertEqual(song["actions"][0]["args"], {"song": "普通朋友"})
+
     def test_eight_cases_distinguish_references_scope_and_evidence(self):
         scripts = [case(i)["interaction"] for i in range(1, 9)]
         food = goal(scripts[3], "budget")["options"][0]["actions"][0]["args"]

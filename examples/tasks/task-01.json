@@ -30,7 +30,9 @@
     "example": "【不需要严格限制顺序，话题可随意，但一定要互相打断穿插】\n杭州市区有限号不？ → (播报中打断) 打开座椅按摩/放陶喆的歌/声音大点/导航全览 → 绿牌限号不/我车牌是XXXXX今天可以上高架不 → 下一首/地图放大点/放《某歌曲》/车里的灯都打开 → (播报中打断) 上海市区的政策呢 → (先把座椅按摩调成最高)座椅按摩最高档 →  (播报中打断) 杭州今天天气咋样",
     "fixture": {
       "source": "synthetic",
-      "setup": {}
+      "setup": {
+        "media_item": "tao_simple"
+      }
     },
     "threads": {
       "policy": "限号问答",
@@ -177,6 +179,7 @@
         "options": [
           {
             "text": "下一首",
+            "requires": "media_queue",
             "actions": [
               {
                 "thread": "controls",
@@ -198,13 +201,13 @@
             ]
           },
           {
-            "text": "放《某歌曲》",
+            "text": "放《普通朋友》",
             "actions": [
               {
                 "thread": "controls",
                 "act": "media.song",
                 "args": {
-                  "song": "某歌曲"
+                  "song": "普通朋友"
                 }
               }
             ]

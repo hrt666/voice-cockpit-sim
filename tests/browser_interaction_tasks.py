@@ -106,6 +106,70 @@ def check(browser, url, folder, require_execution):
     page.close()
 
 
+
+def check_media_choices(browser, url, verify_runtime):
+    page = browser.new_page(locale="zh-CN")
+    page.goto(url + "/")
+    page.get_by_role("link", name="任务剧本工作台").click()
+    ui = page.locator
+    expect(ui("#workspace")).to_be_enabled()
+    ui("#library").select_option("example/task-01")
+    page.get_by_text("原始交互示例与模拟预设", exact=True).click()
+    queue = ui('#case-source [data-role="media_item"]')
+    expect(queue).to_have_value("tao_simple")
+    another = ui('[data-intent="another"]')
+    another.locator(":scope > summary").click()
+    guards = another.locator('[data-role="requires"]')
+    assert [guards.nth(i).input_value() for i in range(guards.count())] == ["media_queue", "", "", ""]
+
+    def run():
+        ui("#run").click()
+        expect(ui("#interaction-result")).to_be_visible()
+        key = ui("#interaction-history").get_attribute("href").split("=")[-1]
+        report = page.request.get(url + "/api/experiments/runs/" + key).json()
+        assert report["execution"]["status"] == "completed", report["errors"]
+        return report
+
+    if verify_runtime:
+        seeded = run()
+        assert seeded["initial_state"]["player"]["item_id"] == "tao_simple"
+        assert seeded["initial_state"]["media"]["playing"] is False
+        advance, = [c for c in seeded["commits"] if c["name"] == "media.next"]
+        assert advance["before"]["player"]["item_id"] == "tao_simple"
+        assert advance["changes"]["player"]["item_id"] == "tao_friend" and advance["changes"]["media"]["playing"]
+        assert all(c["name"] != "media.play" for c in seeded["commits"])
+        print("TASK-01 seed 7 · 预置队列实际切到普通朋友", seeded["run_id"])
+        page.get_by_text("环境与运行边界", exact=True).click()
+        for seed in (1, 8, 18):
+            ui("#seed").fill(str(seed))
+            song_run = run()
+            assert song_run["task"]["status"] == "passed", (seed, song_run["task"])
+            events = [e for e in song_run["timeline"] if e["data"].get("step_id") == "another"]
+            move, = [e["data"] for e in events if e["kind"] == "user.utterance"]
+            assert move["text"] == "放《普通朋友》" and move["actions"][0]["args"] == {"song": "普通朋友"}
+            write, = [e["data"] for e in events if e["kind"] == "tool.commit" and e["data"].get("name") == "media.play"]
+            assert write["changes"]["player"]["item_id"] == "tao_friend"
+            print("TASK-01 seed", seed, "· 《普通朋友》播放已提交", song_run["run_id"])
+        ui("#seed").fill("7")
+    queue.select_option("")
+    ui("#save").click()
+    expect(ui("#status")).to_contain_text("已保存到本浏览器")
+    saved = ui("#library").input_value()
+    page.reload()
+    expect(ui("#workspace")).to_be_enabled()
+    ui("#library").select_option(saved)
+    expect(queue).to_have_value("")
+    if verify_runtime:
+        empty = run()
+        assert empty["initial_state"]["player"]["item_id"] is None
+        move, = [e["data"] for e in empty["timeline"] if e["kind"] == "user.utterance" and e["data"]["step_id"] == "another"]
+        assert move["option_index"] in (1, 2, 3)
+        assert not any(e["kind"] == "tool.reject" and e["data"].get("code") == "no_media_queue" for e in empty["timeline"])
+        assert all(c["name"] != "media.next" for c in empty["commits"])
+        print("TASK-01 seed 7 · 无队列时选择", move["text"], empty["run_id"])
+    page.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chromium")
@@ -121,6 +185,7 @@ def main():
                 browser = pw.chromium.launch(executable_path=args.chromium,
                                              args=["--disable-gpu", "--disable-background-networking"])
                 check(browser, url, folder, args.require_execution)
+                check_media_choices(browser, url, args.require_execution)
                 browser.close()
         finally:
             proc.terminate()

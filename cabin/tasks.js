@@ -169,6 +169,12 @@ function intentEditor(intent) {
     label.addEventListener('input', () => {
       if (option === intent.options[0]) row.querySelector('summary').firstChild.textContent = option.text;
     });
+    const guard = control(row, '此说法的前提', 'select', 'requires');
+    options(guard, {'':'随时可选', ...catalog.interaction.option_requirements}, option.requires || '');
+    guard.oninput = () => {
+      if (guard.value) option.requires = guard.value;
+      else delete option.requires;
+    };
     for (const action of option.actions) {
       const params = authorRow(row, interactionDraft.threads[action.thread] + ' · ' + action.act);
       editParameters(params, action.args);
@@ -206,7 +212,14 @@ function showInteraction(value) {
   field(grid, '业务优先级', spec, 'priority', {高:'高', 中:'中', 低:'低'});
   field(grid, '业务标签（每行一项）', spec, 'business_tags');
   field(source, '示例语言及替代路径', spec, 'example', null, true);
-  editParameters(source, spec.fixture.setup);
+  const setup = spec.fixture.setup;
+  if ('company' in setup) field(source, '公司预设', setup, 'company');
+  const mediaItem = control(source, '开局音乐队列（预选曲目，暂停）', 'select', 'media_item');
+  options(mediaItem, {'':'无预设队列', ...catalog.interaction.media_items}, setup.media_item || '');
+  mediaItem.oninput = () => {
+    if (mediaItem.value) setup.media_item = mediaItem.value;
+    else delete setup.media_item;
+  };
   for (const intent of spec.intents) intentEditor(intent);
   const roots = spec.intents.filter(intent => !intent.after.length);
   if (roots.length === 1 && roots[0].options[0].text === el('goal').value) {

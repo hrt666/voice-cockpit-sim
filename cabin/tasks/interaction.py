@@ -10,6 +10,7 @@ ADDRESSEES = {"assistant": "车载助手", "passenger": "车内其他乘员", "b
 KINDS = {"overlap": "实际打断窗口", "commit": "车机提交", "result": "查询结果", "binding": "指代绑定",
          "lifecycle": "任务状态", "playback": "分段播报", "state": "车机状态", "addressee": "发言对象"}
 ASSISTANTS = {"outdoors": "本机交互助手", "premature": "越权或引用未播项（反例）", "no-help": "无有效帮助（反例）"}
+OPTION_REQUIREMENTS = {"media_queue": "车机已选择可续播的媒体"}
 REFS = {"by_rating", "current_route", "heard_current", "interrupted_cursor", "last_asked", "other_presented",
         "presented_batch", "presented_choice", "presented_choices", "previous_destination", "rejected_batch"}
 
@@ -40,6 +41,22 @@ EFFECTS = {
                   "cancelled", "cancel_or_rollback"},
     "playback": {"emitted", "stopped_at_cursor", "resume_after_cursor", "emitted_after_stop"},
 }
+
+
+# Stable fixture IDs also allow the standalone authoring workbench to validate its templates.
+# The integrated catalog supplies the full offline music list from module 1.
+def media_items():
+    try:
+        from ..journey.services.content import ITEMS
+    except ModuleNotFoundError as error:
+        if error.name != "cabin.journey.services":
+            raise
+        return {
+            "tao_simple": "陶喆 · 爱，很简单", "tao_friend": "陶喆 · 普通朋友", "tao_airport": "陶喆 · 飞机场的10:30",
+            "band_paper": "橙灯乐队 · 纸飞机", "band_signal": "南岸乐队 · 信号回来", "band_orbit": "岛屿乐队 · 慢轨道",
+            "band_glass": "方塔乐队 · 玻璃沙洲", "band_summer": "小湾乐队 · 漫长的夏天", "band_stairs": "长桥乐队 · 木楼梯",
+        }
+    return {key: item["artist"] + " · " + item["title"] for key, item in ITEMS.items() if item["kind"] in ("track", "band")}
 
 
 def items(value, path, low, high):
@@ -158,7 +175,10 @@ def validate_intent(intent, sources, threads, setup):
             raise ValueError(f"{key}.when 没有可产生这个观察窗口的前置意图")
     for pos, option in enumerate(items(intent["options"], key + ".options", 1, 12)):
         path = f"{key}.options[{pos}]"
-        object_fields(option, ("text", "actions"), path)
+        guarded = isinstance(option, dict) and "requires" in option
+        object_fields(option, ("text", "actions", "requires") if guarded else ("text", "actions"), path)
+        if guarded:
+            choice(option["requires"], OPTION_REQUIREMENTS, path + ".requires")
         string(option["text"], path + ".text", 1000)
         command = intent["addressee"] == "assistant"
         for index, action in enumerate(items(option["actions"], path + ".actions", int(command), 12 if command else 0)):
@@ -228,9 +248,12 @@ def validate_interaction(spec):
     object_fields(fixture, ("source", "setup"), "interaction.fixture")
     choice(fixture["source"], ("synthetic",), "interaction.fixture.source")
     setup = fixture["setup"]
-    allowed_fields(setup, ("company",), "interaction.fixture.setup")
+    allowed_fields(setup, ("company", "media_item"), "interaction.fixture.setup")
     for key, value in setup.items():
-        string(value, "interaction.fixture.setup." + key, 100)
+        if key == "media_item":
+            choice(value, media_items(), "interaction.fixture.setup.media_item")
+        else:
+            string(value, "interaction.fixture.setup." + key, 100)
     threads = spec["threads"]
     if not isinstance(threads, dict) or not 1 <= len(threads) <= 16:
         raise ValueError("interaction.threads 需要 1 至 16 个命名任务范围")
