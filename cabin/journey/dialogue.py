@@ -64,7 +64,7 @@ ToolCall = Callable[..., dict]
 
 
 class Passenger(Protocol):
-    def next_turn(self, reply: Reply | None, dash: Dashboard, senses: Senses) -> Move: ...
+    def next_turn(self, reply: Reply | None, dash: Dashboard, senses: Senses) -> Move | None: ...
 
 
 class Assistant(Protocol):

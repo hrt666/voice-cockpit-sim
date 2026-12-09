@@ -88,6 +88,20 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(self.request("/api/tasks/run", {**config, "adapter": {}})[0], 400)
         self.assertEqual(self.request("/api/tasks/run", config, {"Origin": "https://example.invalid"})[0], 403)
 
+    def test_user_runs_recheck_caps_and_host_boundary(self):
+        _, library = self.request("/api/tasks")
+        script = library["examples"][0]
+        user = {"version": "cabin.user.v1", "mode": "human", "channel": "text"}
+        config = {"user": user, "script": script, "assistant": "outdoors", "inputs": []}
+        status, live = self.request("/api/users/run", config)
+        self.assertEqual((status, live["status"], live["observation"]["turn"]), (200, "awaiting_input", 1))
+        self.assertEqual(self.request("/api/users/run", {**config, "assistant": "native"})[0], 400)
+        self.assertEqual(self.request("/api/users/run", {**config, "user_config": "/tmp/data"})[0], 400)
+        self.assertEqual(self.request("/api/users/run", {**config, "inputs": [{"op": "tool"}]})[0], 400)
+        self.assertEqual(self.request("/api/users/run", config, {"Origin": "https://example.invalid"})[0], 403)
+        self.assertEqual(self.request("/api/users/clip", {"wav_base64": ""})[0], 400)
+        self.assertEqual(self.request("/api/panel")[1]["seq"], 0)
+
     def test_tool_update_returns_ordered_receipt_and_persisted_state(self):
         origin = "http://127.0.0.1:" + str(self.server.server_port)
         status, update = self.request(

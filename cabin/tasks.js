@@ -42,7 +42,6 @@ function boundaries(policy, phases, endings) {
   const spec = catalog.policies[policy];
   checks('phases', spec.phases, catalog.phases, phases);
   checks('endings', spec.endings, catalog.endings, endings);
-  el('channel').textContent = '规则动态乘员 · ' + spec.label + ' · 文本对话';
 }
 function control(parent, title, tag, role) {
   const label = make('label', title), input = make(tag);
@@ -128,11 +127,11 @@ function show(key) {
   el('events').textContent = ''; script.events.forEach(addEvent);
   boundaries(script.passenger.policy, script.optional_phases, script.success);
   checks('forbid', Object.keys(catalog.writes), catalog.writes, script.forbid_commits);
-  el('result').hidden = true; report = null;
+  clearUserResult();
   status('已载入「' + script.title + '」');
 }
 function dirty() {
-  el('result').hidden = true; report = null;
+  clearUserResult();
   status('当前表单已修改，可校验、保存或直接试跑。');
 }
 function download(filename, data) {
@@ -146,10 +145,7 @@ async function operate(action) {
   status(action === 'run' ? '正在独立车机上运行…' : '正在校验剧本…');
   try {
     if (action === 'run') {
-      report = await api('/api/tasks/run', {script: current(), assistant: el('assistant').value, persona: el('persona').value});
-      render(report);
-      status('已完成本次试跑。');
-      el('result').scrollIntoView({block: 'start'});
+      await startUserRun();
     } else {
       const result = await api('/api/tasks/validate', current());
       const short = result.sha256.slice(0, 8), key = savedPrefix + result.sha256;
@@ -164,7 +160,7 @@ async function operate(action) {
     }
   } catch (e) {
     status(e.message, true); el('status').scrollIntoView({block: 'nearest'});
-  } finally { busy = false; el('workspace').disabled = false; }
+  } finally { busy = false; el('workspace').disabled = awaitingInput(); }
 }
 const acts = {explore: '提出目标', clarify: '澄清偏好', reject: '拒绝建议', revise: '乘员改口', confirm: '确认出发',
   details: '了解候选地点', info: '询问目的地', ask_options: '请求推荐', stop: '请求经停', climate: '请求调温',
@@ -255,7 +251,7 @@ function render(r) {
 
 async function init() {
   catalog = await api('/api/tasks');
-  options(el('assistant'), catalog.assistant_presets, 'outdoors');
+  initUsers();
   options(el('weather'), catalog.weather); options(el('policy'), catalog.policies);
   el('persona').value = catalog.default_persona;
   for (const s of catalog.examples) listEntry('example/' + s.id, s, '示例 · ' + s.title);

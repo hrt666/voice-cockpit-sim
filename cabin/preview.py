@@ -9,10 +9,14 @@ from .domain import POIS
 from .engine import Engine
 from .tasks import service as tasks
 from .tasks.schema import MAX_BYTES, object_fields, parse, validate
+from .users.providers import load_providers
+from .users.runtime import MAX_REQUEST_BYTES, recording_info, run_user, uploaded_pcm
+from .users.spec import AUDIO_DIR, user_catalog
 
 
 class PanelServer(ThreadingHTTPServer):
-    def __init__(self, port):
+    def __init__(self, port, *, user_config=None):
+        self.providers = load_providers(user_config) if user_config is not None else {}
         self.engine = Engine()
         self.lock = Lock()
         self.html = Path(__file__).with_name("panel.html").read_bytes()
@@ -41,7 +45,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; media-src 'self' blob:; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(content)
 
@@ -61,12 +65,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/":
             self._send(200, self.server.html, "text/html; charset=utf-8")
-        elif self.path in ("/tasks", "/assets/tasks.js", "/assets/tasks.css"):
+        elif self.path in ("/tasks", "/assets/tasks.js", "/assets/tasks.css", "/assets/users.js"):
             name, mime = {"/tasks": ("tasks.html", "text/html"), "/assets/tasks.js": ("tasks.js", "text/javascript"),
+                          "/assets/users.js": ("users.js", "text/javascript"),
                           "/assets/tasks.css": ("tasks.css", "text/css")}[self.path]
             self._send(200, Path(__file__).with_name(name).read_bytes(), mime + "; charset=utf-8")
         elif self.path == "/api/tasks":
-            self._send(200, tasks.catalog())
+            self._send(200, {**tasks.catalog(), "users": user_catalog(self.server.providers)})
+        elif self.path == "/assets/set-temperature.wav":
+            self._send(200, (AUDIO_DIR / "set-temperature.wav").read_bytes(), "audio/wav")
         elif self.path == "/api/panel":
             with self.server.lock:
                 panel = self.server.snapshot()
@@ -79,16 +86,24 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local():
             return
-        if self.path not in ("/api/action", "/api/tasks/validate", "/api/tasks/run"):
+        if self.path not in ("/api/action", "/api/tasks/validate", "/api/tasks/run",
+                             "/api/users/run", "/api/users/clip"):
             return self._send(404, {"error": "路径不存在"})
         if self.headers.get_content_type() != "application/json":
             return self._send(415, {"error": "需要 application/json"})
         try:
             length = int(self.headers.get("Content-Length", ""))
             limit = 16384 if self.path == "/api/action" else MAX_BYTES
+            if self.path.startswith("/api/users/"):
+                limit = MAX_REQUEST_BYTES
             if not 0 < length <= limit:
                 return self._send(413, {"error": f"请求长度须在 1–{limit} 字节内"})
-            action = parse(self.rfile.read(length))
+            action = parse(self.rfile.read(length), limit)
+            if self.path == "/api/users/run":
+                return self._send(200, run_user(action, providers=self.server.providers))
+            if self.path == "/api/users/clip":
+                object_fields(action, ("wav_base64",), "录音检查")
+                return self._send(200, recording_info(uploaded_pcm(action["wav_base64"])))
             if self.path == "/api/tasks/validate":
                 script = validate(action)
                 return self._send(200, {"script": script, "sha256": tasks.fingerprint(script)})
@@ -104,8 +119,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, {"reply": reply, "panel": panel})
 
 
-def serve(port=8765):
-    with PanelServer(port) as server:
+def serve(port=8765, *, user_config=None):
+    with PanelServer(port, user_config=user_config) as server:
         print(f"任务剧本 http://127.0.0.1:{server.server_port}/tasks  ·  座舱控制台 /  ·  Ctrl+C 退出", flush=True)
         try:
             server.serve_forever()

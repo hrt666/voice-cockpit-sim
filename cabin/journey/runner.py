@@ -10,7 +10,7 @@ from .world import World
 
 
 def drive_journey(passenger: Passenger, assistant: Assistant, world, max_turns, *, begin_turn=None,
-                 end_turn=None):
+                 end_turn=None, source="agent_user"):
     if type(max_turns) is not int or not 1 <= max_turns <= 200:
         raise ValueError("max_turns 必须在 1 到 200 之间")
     engine = world.engine
@@ -23,7 +23,11 @@ def drive_journey(passenger: Passenger, assistant: Assistant, world, max_turns, 
         events = begin_turn() if begin_turn else []
         before = world.observe()
         move = passenger.next_turn(reply, before, world.senses(before))
-        engine.apply({"op": "utterance", "source": "agent_user", "text": move.text})
+        if move is None:
+            if source == "human":
+                return turns, "awaiting_input"
+            raise ValueError("动态用户必须提供本轮发言或结束决定")
+        engine.apply({"op": "utterance", "source": source, "text": move.text})
         tools = TurnTools(engine, f"journey:{number}")
 
         if move.ending:

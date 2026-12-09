@@ -111,6 +111,7 @@ def build_parser():
     subs.add_parser("tools", help="输出公开工具的 JSON 定义")
     serve = subs.add_parser("serve", help="启动仅在本机监听的中控预览")
     serve.add_argument("--port", default=8765, type=int, help="本地端口，默认 8765")
+    serve.add_argument("--user-config", type=Path, help="从本地配置注册模拟用户命令或 fixture")
     return parser
 
 
@@ -145,7 +146,7 @@ def main(argv=None):
                 parser.error("--port 必须在 0 至 65535 之间")
             from .preview import serve
 
-            serve(args.port)
+            serve(args.port, user_config=args.user_config)
     except (OSError, ValueError) as err:
         print(f"错误：{err}", file=sys.stderr)
         return 1
