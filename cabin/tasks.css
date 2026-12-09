@@ -37,3 +37,13 @@ button:hover{background:#34494a}button:disabled,fieldset:disabled button{opacity
   .bar nav { flex-wrap: wrap; gap: 5px 12px; }
 }
 .report-links { margin-top: 0; }
+#case-id {color:var(--mint);font-size:.82rem}
+.case-fields {display:grid;gap:10px;margin:9px 0}
+.case-row {border-left:2px solid var(--line);padding:7px 0 7px 12px;margin-top:5px}
+.case-row>summary {line-height:1.6;overflow-wrap:anywhere}
+.case-row>summary small {margin-left:8px;color:var(--soft)}
+.case-row .grid {align-items:start;gap:8px}
+.case-row small,.case-row code {font-size:.76rem;color:var(--soft);overflow-wrap:anywhere}
+.case-row label,.case-fields label {line-height:1.5}
+.case-row details {margin:7px 0}.case-row .case-row {margin-top:6px}
+#interaction-result a {color:var(--mint);text-underline-offset:3px}
