@@ -2,7 +2,6 @@
 
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from threading import Lock
 
 from . import replay
@@ -15,6 +14,7 @@ from .tasks.schema import MAX_BYTES, object_fields, parse, validate
 from .users.providers import load_providers
 from .users.runtime import MAX_REQUEST_BYTES, recording_info, run_user, uploaded_pcm
 from .users.spec import AUDIO_DIR, user_catalog
+from .web import STATIC_DIR
 
 
 class PanelServer(ThreadingHTTPServer):
@@ -23,7 +23,7 @@ class PanelServer(ThreadingHTTPServer):
         self.providers = load_providers(user_config) if user_config is not None else {}
         self.engine = Engine()
         self.lock = Lock()
-        self.html = Path(__file__).with_name("panel.html").read_bytes()
+        self.html = (STATIC_DIR / "panel.html").read_bytes()
         super().__init__(("127.0.0.1", port), Handler)
 
     def snapshot(self):
@@ -77,7 +77,7 @@ class Handler(BaseHTTPRequestHandler):
             name, mime = {"/tasks": ("tasks.html", "text/html"), "/assets/tasks.js": ("tasks.js", "text/javascript"),
                           "/assets/users.js": ("users.js", "text/javascript"),
                           "/assets/tasks.css": ("tasks.css", "text/css")}[self.path]
-            self._send(200, Path(__file__).with_name(name).read_bytes(), mime + "; charset=utf-8")
+            self._send(200, (STATIC_DIR / name).read_bytes(), mime + "; charset=utf-8")
         elif self.path == "/api/tasks":
             self._send(200, {**tasks.catalog(), "users": user_catalog(self.server.providers)})
         elif self.path == "/assets/set-temperature.wav":

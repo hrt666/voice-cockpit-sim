@@ -3,7 +3,7 @@
 import unittest
 from copy import deepcopy
 
-from .interaction import choose_utterance
+from cabin.users.interaction import choose_utterance
 
 
 def goal(key, text, kind="any", thread=None, after=(), audience="assistant", ref=None):

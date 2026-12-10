@@ -3,11 +3,11 @@
 import re
 import sqlite3
 from hashlib import sha256
-from pathlib import Path
 
 from .interaction_evaluation import evaluate_interaction
 from .tasks.schema import parse
 from .users.runtime import MAX_REQUEST_BYTES
+from .web import STATIC_DIR
 
 ASSETS = {
     "/replay": ("replay.html", "text/html"),
@@ -62,7 +62,7 @@ def get(handler):
     path = handler.path
     if path in ASSETS:
         name, mime = ASSETS[path]
-        response = 200, Path(__file__).with_name(name).read_bytes(), mime + "; charset=utf-8"
+        response = 200, (STATIC_DIR / name).read_bytes(), mime + "; charset=utf-8"
     else:
         match = re.fullmatch(r"/api/replay/runs/([0-9a-f]{32})/(input\.wav|interaction)", path)
         if not match:

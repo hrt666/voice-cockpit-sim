@@ -2,10 +2,10 @@
 
 import re
 import sqlite3
-from pathlib import Path
 
 from ..tasks.schema import parse
 from ..users.runtime import MAX_REQUEST_BYTES
+from ..web import STATIC_DIR
 from .config import MAX_WAV_BYTES, catalog, register_wav
 from .service import run_matrix
 
@@ -20,7 +20,7 @@ def get(handler):
     try:
         if path in ASSETS:
             name, mime = ASSETS[path]
-            return handler._send(200, Path(__file__).resolve().parents[1].joinpath(name).read_bytes(),
+            return handler._send(200, (STATIC_DIR / name).read_bytes(),
                                  mime + "; charset=utf-8")
         if path == "/api/experiments/catalog":
             return handler._send(200, catalog(store, handler.server.providers))
