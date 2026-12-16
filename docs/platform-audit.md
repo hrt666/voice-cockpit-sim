@@ -1,5 +1,7 @@
 # 工作台基线审计 · 2026-12-16 UTC
 
+此处保留开始开发前的现场。当前行为、实际测试次数、负例和未测项见[批量回归交付记录](regression-lab.md)，界面变化见[桌面实拍对照](workbench-comparison.md)。
+
 ## 版本与已有工作
 
 默认分支 [main / d8787a9c413f27ca63fb45f1a3157097bd1764ca](https://github.com/hrt666/voice-cockpit-sim/commit/d8787a9c413f27ca63fb45f1a3157097bd1764ca) 是本次起点。全新检出，工作树干净。`git ls-remote --symref origin HEAD` 与 `git rev-parse HEAD` 一致。审计时 GitHub 列出 16 个 PR，#1 已合并，#2–#16 仍开放。#2–#4 是工具、导航和离线评测，#5–#10 是旅程与六模块工作台，#11–#15 分别包含交互运行、分段播放、乘员、剧本和证据，#16 集成了八个场景。另有 `module1/offline-task-services` 分支。

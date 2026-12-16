@@ -1,26 +1,41 @@
 # Voice Cockpit Sim · 车载语音 Agent 交互评测台
 
-一个可在笔记本上运行的座舱交互 benchmark。它用八个剧本检验语音助手怎样处理插话、改口、局部取消和播报打断，把乘员输入、助手请求和模拟车机真正生效的操作记录在同一次实验里。
+一个可在笔记本上离线运行的座舱交互评测平台。工作台按**配置剧本与用户 → 运行单场景或批次 → 对比回放与导出**组织。八个预制剧本和一个独立撤销条件挑战记录乘员发言、工具回执、模拟播报位置与车机实际提交。
+
+[六模块基线审计](docs/platform-audit.md) · [研究与功能清单](docs/feature-list.md) · [批跑、复验与限制](docs/regression-lab.md) · [工作台改版前后截图](docs/workbench-comparison.md)
 
 例如，乘员先说“导航过去，顺便把空调调到 23 度”，随后只取消导航。下面两组助手都完成了运行。右侧反例多执行了一次空调写入，把主驾调回 21 °C。点失败理由旁的事件编号，就能找到这笔未经授权的操作。
 
-![TASK-07 在种子 7 的实际回放。A 侧两笔提交、任务通过。B 侧三笔提交，温度被改回 21 °C，失败判据可点回对应事件。](docs/images/task-07-replay.png)
+![TASK-07 在种子 7 的实际回放。A 侧两笔提交、任务通过。B 侧三笔提交，温度被改回 21 °C，失败判据可点回对应事件。](docs/images/lab/after-replay.png)
 
 ## 五分钟跑出第一份报告
 
-工作台需要 Python 3.10 或以上版本。克隆默认分支后即可用标准库离线运行内置案例。
+工作台需要 Python 3.10 或以上版本，运行内置案例只需标准库。评审本次草稿时请检出下方分支。已有工作区可另建目录，保留自己的修改与运行数据。
 
 ```sh
-git clone https://github.com/hrt666/voice-cockpit-sim.git
+git clone -b feat/reproducible-interaction-lab https://github.com/hrt666/voice-cockpit-sim.git
 cd voice-cockpit-sim
 python3 -m cabin serve
 ```
 
 1. 在同一台电脑打开工作台，点 **TASK-07 部分任务取消**。[本机任务剧本工作台](http://127.0.0.1:8765/tasks)
 2. 保留默认种子 `7` 和「本机交互助手」，点 **运行剧本 → 查看评测与回放**。展开「已核对」，找到主驾温度判据。预期看到 2 笔车机提交，主驾保持 23 °C，任务通过。
-3. 回到同一剧本，点 **带入实验运行台 → 添加对照助手**。第二组选择「合成反例 · 越界取消 / 引用未播项」，点 **运行实验**，再从运行详情进入 **评测与回放**。
+3. 回到同一剧本，点 **带入实验运行台 → 添加对照助手**。第二组选择「反例 · 越界取消 / 未播指代 / 旧下限」，点 **运行实验**，再从运行详情进入 **评测与回放**。
 
 在 B 侧点击温度判据下的 **事件 50**，可定位到第 4 轮的 `hvac.set_temperature`。这笔引擎提交的 `seq` 是 `22`。展开 `before` 与 `changes`，可以看到只有主驾温度被改回，副驾始终为 21 °C。
+
+也可在本机回放页点击「打开报告文件」，同时选中仓库里的 [A 侧原始报告](docs/evidence/task-07-A.json) 和 [B 侧原始报告](docs/evidence/task-07-B.json)。[查看事件 50 的实际画面](docs/images/lab/import.png)。
+
+## 用浏览器批量复测
+
+打开[批量回归](http://127.0.0.1:8765/experiments#suite)，保留全部剧本、种子 `7` 和「含预期负例」，点 **新建并运行**。预期 9 组共 18 次运行，15 次通过、3 次命中预设失败点。点击 **仅差异与异常**，从 TASK-04 撤销、TASK-07 或 TASK-08 的事件编号进入回放。可暂停、重开原批次、**导出 ZIP** 并在另一份相同源码上 **校验 ZIP**。真正比较两组待验收助手时切换至「全部通过」。
+
+```sh
+python3 -m cabin regression --seeds 0-19 --output runs/paired.zip
+python3 -m cabin verify-archive runs/paired.zip
+```
+
+默认负例自检共 180 对，300 次通过、60 次预期失败。门禁要求指定反例确实被拒，所有必要挑战都已触发。此处只测本机夹具、规则用户和模拟座舱。未测真实模型、声学重叠或 VAD。参见[门禁解释与复现记录](docs/regression-lab.md)。
 
 ## 八个剧本分别测什么
 
@@ -65,4 +80,4 @@ python3 -m cabin.matrix --check
 
 第一条命令用内置助手 `outdoors` 跑八个剧本各 20 个种子（0–19），再用 `premature` 运行两个反例。预期 160 份基线报告通过，TASK-07 的越界取消与 TASK-08 对未播片名的引用各被检出，归档逐份重放一致。[复现脚本](scripts/verify_interactions.py)
 
-完整单测覆盖 246 项。已安装 `mcp` 1.x 和 `jsonschema` 时会一并核验 SDK 与 Schema，缺少对应依赖时跳过这 3 项。浏览器验收使用 Playwright 和 Chromium，可从首页依次跑完八个剧本。[八任务浏览器验收脚本](tests/browser_interaction_runner.py) · [能力矩阵](docs/capability-matrix.md) · [MCP 接口](docs/mcp.md)
+本次执行 279 项 Python 测试，安装 `mcp` 1.x 和 `jsonschema` 后会一并核验 SDK 与 Schema，缺少依赖时跳过 3 项。使用 Playwright 和 Chromium 运行 `python3 scripts/verify_workbench.py --chromium /usr/bin/chromium` 可从本机页面验收 8 套功能。[浏览器验收与全量比对](docs/regression-lab.md) · [工具能力矩阵](docs/capability-matrix.md) · [MCP 接口](docs/mcp.md)

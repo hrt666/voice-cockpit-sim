@@ -40,6 +40,7 @@ python examples/assistants/native_peer.py --report peer.json
 | 宿主 → ASR / A2A | `start` 含 `format, pcm_b64` | A2A 另有 `dashboard, tools` |
 | 宿主 → LLM | `start` 含 `text, dashboard, tools` | 本轮 ASR 产出的文本 |
 | 宿主 → TTS | `start` 含 `text, format` | 助手本轮拟播的文本 |
+| 任意 stdio 阶段 → 宿主 | 首帧可选 `model_info`，含 `requested_model, resolved_model, model_revision` | 每个阶段至多一次，记录为 `model.resolved`。后续按原协议发送 |
 | ASR → 宿主 | `transcript` 含 `text` | 结束 ASR 阶段 |
 | LLM / A2A → 宿主 | `tool` 含 `name, args` | 仅宿主分配请求编号并执行 |
 | 宿主 → LLM / A2A | `receipt` 含 `result` | 返回工具门控或模拟器实际给出的结果，阶段继续 |
@@ -48,6 +49,16 @@ python examples/assistants/native_peer.py --report peer.json
 | TTS / A2A → 宿主 | `audio` 含 `pcm_b64`，最后发 `done` | 至少一块非空完整样本，单块最多 65536 字节 |
 
 每个方向的音频最长 30 秒，每阶段最多 512 条对端消息，每轮最多 32 次工具请求。空输出、伪造提交、越阶段帧、截断流、错误编码等会终止该次运行。若错误发生在模拟器提交之后，报告仍保留实际提交、已收到的音频与最终车况。
+
+## 如何核对模型版本
+
+以下是[协议测试](../tests/test_audio_assistants.py)使用的模拟标识。只有在对端确实拿到解析结果时才发送。三个值都须以 ASCII 字母或数字开头，限 128 个字符，只允许字母、数字和 `._:/@+-`。多发一帧、夹带额外参数、常见凭据格式或越阶段上报会使该阶段失败。
+
+```json
+{"v":1,"run":"cascade-a","stage":"asr","type":"model_info","requested_model":"local-asr/latest","resolved_model":"local-asr/zh","model_revision":"build-19"}
+```
+
+查看 `provenance.stages[]`。有回执的 stdio 阶段标为 `peer_reported`，只表示对端自报，无法鉴别远端后端真伪。未提供版本标为 `unknown`，下游尚未运行标为 `not_started`，均不猜测版本。本地注册夹具标为 `local_fixture`，给出实现摘要，三个模型字段均为空。网页只允许预注册夹具，真实模型及语音质量未测。更多字段见[实验报告](experiment-reports.md)。
 
 ## 怎么读结果
 
