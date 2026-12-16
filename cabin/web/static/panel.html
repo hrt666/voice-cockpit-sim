@@ -222,13 +222,17 @@ async function recentExperiments() {
   }
   el('recent-suites').replaceChildren();
   el('recent-runs').replaceChildren();
+  const gates = {passed:'门禁通过', failed:'门禁失败', pending:'门禁待定'};
   for (const s of suites.suites.slice(0, 3))
     row('recent-suites', '/experiments#suite=' + s.id, s.id.slice(0, 12), s.done + ' / ' + s.total + ' 组完成',
-      s.done < s.total ? '查看进度并继续' : '查看队列');
+      gates[s.gate] + (s.done < s.total ? ' · 继续' : ''), s.gate === 'pending' ? '' : s.gate);
   const verdicts = {passed:'通过', unfulfilled:'未达成', review:'待复核', unscored:'未评分'};
-  for (const r of runs.runs.slice(0, 3))
+  for (const r of runs.runs.slice(0, 3)) {
+    const missed = r.untriggered?.length && r.execution === 'completed';
     row('recent-runs', '/replay#run=' + r.run_id, r.scenario + ' · ' + r.assistant, r.run_id.slice(0, 12),
-      r.execution === 'failed' ? '执行失败' : verdicts[r.task] || r.task, r.task === 'passed' ? 'passed' : 'failed');
+      missed ? '未触发' : r.execution === 'failed' ? '执行失败' : verdicts[r.task] || r.task,
+      r.execution === 'failed' ? 'failed' : missed || r.task === 'review' ? 'review' : r.task === 'passed' ? 'passed' : 'failed');
+  }
   if (!suites.suites.length) el('recent-suites').textContent = '还没有批次。启动回归后可在这里继续未完成的队列。';
   if (!runs.runs.length) el('recent-runs').textContent = '还没有归档实验。保存运行后可在这里打开回放。';
 }

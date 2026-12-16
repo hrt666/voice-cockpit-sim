@@ -198,7 +198,9 @@ const {initSuites, openSuite, leaveSuite} = (() => {
     if (version !== revision) return;
     const nodes = suites.map(item => {
       const button = make('button', undefined, 'history-item');
-      button.append(make('code', item.id.slice(0, 12)), make('span', item.done + '/' + item.total + ' 组完成'),
+      const gate = item.gate === 'pending' ? '待定' : statuses[item.gate];
+      button.append(make('code', item.id.slice(0, 12)),
+        make('span', item.done + '/' + item.total + ' 组 · 门禁' + gate, tone(item.gate)),
         make('small', new Date(item.created_at).toLocaleString('zh-CN')));
       button.setAttribute('aria-pressed', String(item.id === suite?.id));
       button.disabled = running;

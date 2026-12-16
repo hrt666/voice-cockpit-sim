@@ -88,11 +88,17 @@ class RunStore:
 
     def recent_suites(self):
         with closing(self.connect()) as db:
+            # Read the saved unit verdicts, including partially failed queues.
+            # Older SQLite builds may not have JSON1 installed.
+            db.create_function("failed_gate", 1, lambda data: json.loads(data)["gate"] == "failed")
             rows = db.execute("""
                 SELECT s.id, s.created_at, s.total,
-                       (SELECT count(*) FROM suite_results WHERE suite_id = s.id)
+                       (SELECT count(*) FROM suite_results WHERE suite_id = s.id),
+                       EXISTS (SELECT 1 FROM suite_results WHERE suite_id = s.id AND failed_gate(result))
                 FROM suites s ORDER BY s.rowid DESC LIMIT 30""")
-            return [{"id": key, "created_at": date, "total": total, "done": done} for key, date, total, done in rows]
+            return [{"id": key, "created_at": date, "total": total, "done": done,
+                     "gate": "failed" if failed else "passed" if total == done else "pending"}
+                    for key, date, total, done, failed in rows]
 
     def get(self, run_id):
         with closing(self.connect()) as db:
@@ -122,8 +128,10 @@ class RunStore:
 def summarize(report):
     config = report["config"]
     selected = {k: config["user"][k] for k in ("seed", "seat", "recording_id") if k in config["user"]}
+    coverage = (report["task"].get("score") or {}).get("coverage", [])
     return {"run_id": report["run_id"], "batch_id": report["batch_id"], "created_at": report["created_at"],
             "scenario": config["scenario"]["title"], "assistant": config["assistant"]["id"],
             "user_mode": config["user"]["mode"], "input": selected, "comparison": report["comparison"],
             "execution": report["execution"]["status"], "task": report["task"]["status"],
+            "untriggered": [c["step_id"] for c in coverage if not c["optional"] and c["status"] != "triggered"],
             "commits": len(report["commits"]) if report["initial_state"] is not None else None}

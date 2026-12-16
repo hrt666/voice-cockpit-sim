@@ -244,6 +244,9 @@ def variant(page, origin, folder):
     ui = page.locator
     page.goto(origin)
     expect(ui("#recent-suites a")).to_have_count(2)
+    expect(ui("#recent-suites a").first).to_contain_text("门禁失败")
+    expect(ui("#recent-suites a").last).to_contain_text("门禁通过")
+    expect(ui("#recent-runs a").first).to_contain_text("未触发")
     capture(page, folder, "recent")
     ui("#launch-task").select_option("task-04-withdraw")
     keyboard(page, "#open-task")

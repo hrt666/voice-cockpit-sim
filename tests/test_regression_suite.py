@@ -92,6 +92,21 @@ class SuiteTests(unittest.TestCase):
         self.assertIn("this-film", row["runs"][1]["untriggered"])
         self.assertEqual(row["runs"][1]["execution"], "completed")
         self.assertEqual(read_suite(summary["id"], self.store)["gate"], "failed")
+        self.assertEqual(self.store.recent_suites()[0]["gate"], "failed")
+        recent = {row["assistant"]: row["untriggered"] for row in self.store.recent()}
+        self.assertEqual(recent["outdoors"], [])
+        self.assertIn("this-film", recent["no-help"])
+
+    def test_history_retains_gate_separately_from_progress(self):
+        suite = create_suite(request(cases=["task-07", "task-08"], gate="all_pass"), self.store)
+        self.assertEqual(self.store.recent_suites()[0]["gate"], "pending")
+        run_unit(suite["id"], 0, self.store)
+        history = self.store.recent_suites()[0]
+        self.assertEqual((history["gate"], history["done"], history["total"]), ("failed", 1, 2))
+        suite = create_suite(request(cases=list(CONTROLS)), self.store)
+        for i in range(len(CONTROLS)):
+            run_unit(suite["id"], i, self.store)
+        self.assertEqual([row["gate"] for row in self.store.recent_suites()], ["passed", "failed"])
 
     def test_model_mismatch_and_modified_scores_block_the_gate(self):
         plan = request(cases=["task-08"], gate="all_pass", assistants=["outdoors"])

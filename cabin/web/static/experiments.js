@@ -129,6 +129,11 @@ function addArm() {
     const choices = isInteraction() ? catalog.interaction_assistants : catalog.text_assistants;
     const names = Object.keys(choices);
     const preset = selectField(head, '文本助手', 'preset', choices, names[el('arms').children.length % names.length]);
+    const negative = isInteraction() && preset.querySelector('option[value="premature"]');
+    if (negative) {
+      negative.title = negative.text;
+      negative.text = '反例 · 越界取消 / 未播指代 / 旧下限';
+    }
     preset.setAttribute('aria-describedby', 'assistant-error');
   }
   const remove = make('button', '移除', 'remove');
@@ -207,9 +212,11 @@ function inputLabel(row) {
 function runRow(row, history) {
   const btn = make('button', undefined, history ? 'history-item' : 'result-row');
   btn.type = 'button'; btn.dataset.runId = row.run_id;
-  const tone = row.task === 'passed' ? 'passed' : row.task === 'review' ? 'review' : 'failed';
+  const missed = row.untriggered?.length && row.execution === 'completed';
+  const tone = missed || row.task === 'review' ? 'review' : row.task === 'passed' ? 'passed' : 'failed';
   btn.append(make('strong', row.assistant + ' · ' + inputLabel(row)), make('span',
-    statusText[row.execution] + ' / ' + statusText[row.task] + ' · ' + (row.commits == null ? '提交记录缺失' : row.commits + ' 笔提交'), tone),
+    statusText[row.execution] + ' / ' + (missed ? '未触发' : statusText[row.task]) + ' · ' +
+    (row.commits == null ? '提交记录缺失' : row.commits + ' 笔提交'), tone),
     make('small', (history ? row.scenario + ' · ' : '') + row.run_id.slice(0, 12)));
   btn.onclick = () => openRun(row.run_id);
   return btn;
@@ -297,8 +304,8 @@ async function readRun(id) {
     el('outcome').textContent = statusText[r.execution.status] + ' · ' + statusText[r.task.status];
     el('outcome').className = 'outcome-title ' + (r.execution.status === 'failed' || r.task.status === 'unfulfilled'
       ? 'failed' : (r.task.status === 'passed' ? 'passed' : 'review'));
-    el('identity').textContent = r.config.scenario.title + ' / ' + r.config.assistant.id + ' · run ' + r.run_id +
-      ' · batch ' + r.batch_id + ' · ' + r.created_at;
+    el('identity').replaceChildren(make('span', r.config.scenario.title + ' / ' + r.config.assistant.id),
+      make('time', r.created_at), make('span', 'run ' + r.run_id), make('span', 'batch ' + r.batch_id));
     el('comparison').textContent = r.comparison.strict_audio
       ? '固定 WAV · 相同对照键可作严格 A/B · ' + r.comparison.key
       : (r.comparison.kind === 'human_input' ? '真人文本输入 · 复用已完成的逐轮话语' : '动态用户种子 ' + r.config.user.seed + ' · 对话随助手变化');

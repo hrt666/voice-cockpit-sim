@@ -59,6 +59,7 @@
 }
 .history-item[aria-pressed=true]:hover, .result-row[aria-pressed=true]:hover { background: var(--selected); }
 #identity, #comparison { margin-top: 7px; color: var(--soft); }
+#identity { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 3px 16px; }
 #check-summary { margin-top: 14px; background: var(--tint); padding: 10px 12px; }
 #check-summary p, #problems p { margin-top: 6px; }
 #runtime { margin-top: 14px; }
