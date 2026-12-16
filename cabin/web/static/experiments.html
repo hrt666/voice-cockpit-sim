@@ -3,18 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
+<link rel="stylesheet" href="/assets/workbench.css">
 <title>实验运行台 · 座舱实验台</title>
-<link rel="stylesheet" href="/assets/tasks.css">
+
 <link rel="stylesheet" href="/assets/experiments.css">
+<script src="/assets/suites.js" defer></script>
 <script src="/assets/experiments.js" defer></script>
 </head>
-<body>
-<header><div class="bar"><strong class="brand">座舱实验台</strong><nav aria-label="工作台"><a href="/">座舱控制台</a><a href="/tasks">任务剧本</a><a href="/experiments" aria-current="page">实验运行台</a><a href="/replay">评测与回放</a></nav><span class="local">本机模拟</span></div></header>
-<main>
-  <div class="hero"><h1>实验运行台</h1><p>给一个场景配置输入和助手，用实际车机提交比较每次运行。</p></div>
-  <div class="layout">
-    <section class="box" aria-labelledby="setup-title"><div class="head"><h2 id="setup-title">实验配置</h2><span id="arm-count" class="hint"></span></div>
+<body class="experiments-page">
+{{navigation}}
+<main id="main" tabindex="-1">
+  <div class="page-title">
+    <h1>实验运行台</h1>
+    <div class="views" role="group" aria-label="实验模式">
+      <button id="single-view" aria-pressed="true" aria-controls="single">单场景实验</button>
+      <button id="suite-view" aria-pressed="false" aria-controls="suite">批量回归</button>
+    </div>
+    <p id="status" role="status" aria-live="polite">正在载入实验配置…</p>
+  </div>
+  <div class="layout" id="single">
+    <section class="box" aria-labelledby="setup-title"><div class="head"><h2 id="setup-title">模型与用户配置</h2><span id="arm-count" class="hint"></span></div>
       <fieldset id="setup" class="pad" disabled>
         <label>评测场景<select id="scene"></select></label>
         <p class="hint context" id="compatibility"></p>
@@ -31,10 +40,11 @@
           <label>用户模式<select id="text-mode"><option value="dynamic">动态 Agent 用户</option><option value="human">已完成的真人输入</option></select></label>
           <div id="human-input" hidden><p id="human-note" class="hint"></p><a href="/tasks#human">打开真人用户工作台</a></div>
         <div id="dynamic-input">
-          <label>用户种子<input id="seeds" placeholder="例如 7, 11" aria-describedby="seed-hint"></label>
-          <p id="seed-hint" class="hint">多个整数用逗号分隔。相同种子的乘员仍会根据助手回复改变下一轮台词。</p>
-          <label>用户策略<select id="provider"></select></label>
-          <label>乘员私有偏好<textarea id="persona" rows="2" maxlength="2000"></textarea></label>
+          <div class="grid"><label>用户种子<input id="seeds" placeholder="例如 7, 11" aria-describedby="seed-hint"></label>
+          <label>用户策略<select id="provider"></select></label></div>
+          <p id="seed-hint" class="hint">多个整数用逗号分隔。台词会随助手回复改变。</p>
+
+          <label id="preference-row">乘员私有偏好<textarea id="persona" rows="2" maxlength="2000"></textarea></label>
           <label>一句话表达风格<input id="style" maxlength="160"></label>
         </div></div>
         <div class="section-title"><h3>被测助手</h3><button type="button" id="add-arm">添加对照助手</button></div>
@@ -43,17 +53,18 @@
         <button class="primary" id="run" type="button">运行实验</button>
       </fieldset>
     </section>
-    <aside class="box" aria-labelledby="history-title"><div class="head"><h2 id="history-title">运行记录</h2><button type="button" id="refresh">刷新</button></div><div class="pad">
-      <form id="lookup"><label>按 run ID 打开<input id="run-id" autocomplete="off" spellcheck="false" maxlength="32" placeholder="32 位 run ID"></label><button type="submit">打开</button></form>
-      <p id="history-caption" class="hint">最近 50 次本机运行</p><div id="history"></div>
-    </div></aside>
-  </div>
-  <p id="status" role="status" aria-live="polite">正在载入实验配置…</p>
-  <section class="box" id="batch" hidden><div class="head"><h2>本批结果</h2><span id="batch-count" class="hint"></span></div><div id="batch-rows" class="pad"></div></section>
+    <div class="results">
+      <section id="planned" class="box" aria-labelledby="plan-title">
+        <div class="head"><h2 id="plan-title">待运行配置</h2><span class="hint" id="plan-count"></span></div>
+        <div id="plan-items" class="pad"></div>
+      </section>
+  <section class="box" id="batch" hidden><div class="head"><h2>本批结果</h2><span id="batch-count" class="hint"></span></div><div id="batch-rows"></div></section>
   <section class="box result" id="report" hidden aria-labelledby="report-title">
-    <div class="head"><h2 id="report-title">运行详情</h2><div class="actions report-links"><a id="open-replay" href="/replay">评测与回放</a><a id="download">下载报告 JSON</a></div></div>
+    <div class="head"><h2 id="report-title">运行详情</h2><div class="actions report-links"><a class="button primary" id="open-replay" href="/replay">评测与回放</a><a class="button" id="download">下载报告 JSON</a></div></div>
     <div class="pad"><div id="outcome"></div><div class="digest" id="identity"></div>
       <p id="comparison"></p><div id="problems"></div>
+      <div id="check-summary"></div>
+      <details id="runtime"><summary>运行器与模型版本</summary><div id="stage-versions"></div></details>
       <details open id="current-candidates" hidden><summary>运行结束时的有效候选</summary><ul id="candidate-list"></ul></details>
       <details open><summary>车机提交</summary><div id="commits"></div></details>
       <details><summary>阶段时间线</summary><div id="timeline"></div></details>
@@ -61,6 +72,89 @@
       <details><summary>配置快照与原始评分</summary><pre id="snapshot"></pre></details>
     </div>
   </section>
+    <aside class="box" aria-labelledby="history-title"><div class="head"><h2 id="history-title">运行记录</h2><button type="button" id="refresh">刷新</button></div><div class="pad">
+      <form id="lookup"><label>按 run ID 打开<input id="run-id" autocomplete="off" spellcheck="false" maxlength="32" placeholder="32 位 run ID"></label><button type="submit">打开</button></form>
+      <p id="history-caption" class="hint">最近 50 次本机运行</p><div id="history"></div>
+    </div></aside>
+
+    </div>
+  </div>
+  <div class="layout" id="suite" hidden>
+    <section class="box" aria-labelledby="suite-title">
+      <div class="head"><h2 id="suite-title">批跑配置</h2><span id="suite-size" class="hint"></span></div>
+      <fieldset id="suite-setup" class="pad" disabled>
+        <fieldset>
+          <legend>剧本范围</legend>
+          <div class="cases-actions">
+            <label><input id="suite-all" type="checkbox" checked>全部剧本</label>
+            <button id="suite-controls" type="button" class="link">仅自检 3 项</button>
+          </div>
+          <div id="suite-cases"></div>
+        </fieldset>
+        <div class="grid">
+          <label>用户种子<input id="suite-seeds" value="7" maxlength="240" aria-describedby="suite-seed-hint"></label>
+          <label>回归门禁<select id="suite-gate">
+            <option value="controls">含预期负例</option>
+            <option value="all_pass">全部通过</option>
+          </select></label>
+        </div>
+        <p id="suite-seed-hint" class="hint">最多 20 个种子，支持 7,11 或 0-19。</p>
+        <div class="grid">
+          <label>基线 A<select id="suite-a"></select></label>
+          <label>对照 B<select id="suite-b"></select></label>
+        </div>
+        <p id="gate-hint" class="hint"></p>
+        <label>规则乘员表达风格<input id="suite-style" maxlength="160"></label>
+        <p class="hint">动态文本 · 内存接收端确认合成播报位置。风格只改变措辞。</p>
+        <p id="suite-invalid" class="failed" role="alert"></p>
+        <button class="primary" type="button" id="suite-run">新建并运行</button>
+      </fieldset>
+    </section>
+    <div class="results">
+      <section class="box" aria-labelledby="queue-title">
+        <div class="head">
+          <h2 id="queue-title">运行队列</h2>
+          <div class="actions">
+            <span id="gate-status"></span>
+            <button type="button" id="suite-pause" hidden>本组结束后暂停</button>
+            <button type="button" id="suite-resume" class="primary" hidden>继续未完成组</button>
+            <a class="button" id="suite-export" hidden>导出 ZIP</a>
+          </div>
+        </div>
+        <div class="pad queue-head">
+          <div class="actions">
+            <span id="suite-progress-text"></span>
+            <label class="push inline"><input type="checkbox" id="suite-diff">仅差异与异常</label>
+          </div>
+          <progress id="suite-progress" max="1" value="0" aria-label="批量回归进度"></progress>
+          <div id="suite-metrics" class="metrics"></div>
+          <div class="hint" id="suite-state" role="status"></div>
+        </div>
+        <div class="queue-table">
+          <table>
+            <caption class="sr-only">同剧本同种子比较，按 A / B 展示</caption>
+            <thead><tr>
+              <th scope="col">剧本 / 种子</th>
+              <th scope="col" id="queue-a">基线 A</th>
+              <th scope="col" id="queue-b">对照 B</th>
+              <th scope="col">比较结论</th>
+              <th scope="col">诊断</th>
+            </tr></thead>
+            <tbody id="suite-rows"></tbody>
+          </table>
+          <p class="hint pad" id="suite-none" hidden>当前条件下无差异或异常。</p>
+        </div>
+        <details id="suite-manifest" hidden>
+          <summary>批次标识、版本和配对配置</summary>
+          <pre id="suite-details"></pre>
+        </details>
+      </section>
+      <section class="box" aria-labelledby="suites-title">
+        <div class="head"><h2 id="suites-title">最近批次</h2><button id="suite-refresh">刷新批次</button></div>
+        <div id="suite-history"></div>
+      </section>
+    </div>
+  </div>
 </main>
 </body>
 </html>

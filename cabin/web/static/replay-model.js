@@ -250,7 +250,7 @@ function experimentSide(report) {
     configHash: report.config_sha256, input: recording?.input, output: recording?.output, config,
     verdict: task.status, execution: report.execution?.status, scoreSource: task.source,
     comparison: report.comparison, final: report.final_state, missing: report.missing_data || [],
-    batchId: report.batch_id, commitCount: commits.length, schema: report.schema});
+    batchId: report.batch_id, commitCount: commits.length, schema: report.schema, provenance: report.provenance});
   if (audio) {
     side.inputHash = recording?.input?.sha256_pcm;
     side.seat = config.user?.seat;

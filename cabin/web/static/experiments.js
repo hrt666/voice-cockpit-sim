@@ -2,7 +2,7 @@
 
 const el = id => document.getElementById(id);
 const statusText = {completed: '运行完成', failed: '运行失败', passed: '任务通过',
-  unfulfilled: '任务未完成', review: '待复核', unscored: '未评分'};
+  unfulfilled: '任务未完成', review: '待复核', unscored: '未评分', insufficient: '证据不足'};
 const seats = {driver: '主驾', passenger: '副驾', unknown: '未知座位'};
 const roles = {asr: 'ASR · 语音识别', llm: 'LLM · 对话与工具', tts: 'TTS · 输出音频', a2a: 'A2A · 原生音频'};
 const adapterNames = {'fixture.clip-lookup': '本地标准转写', 'fixture.misheard-clip': '本地错听反例',
@@ -105,11 +105,23 @@ function count() {
   el('run').disabled = busy || !idsValid || total < 1 || total > catalog.max_arms;
   el('add-arm').disabled = el('arms').children.length >= catalog.max_arms;
   for (const b of el('arms').querySelectorAll('.remove')) b.disabled = el('arms').children.length <= 1;
+  el('plan-count').textContent = message || total + ' 次独立运行';
+  const preview = Array.from(el('arms').children, (row, n) => {
+    const arm = assistant(row), name = String.fromCharCode(65 + n);
+    row.querySelector('.arm-index').textContent = name;
+    const item = make('div', undefined, 'plan-row');
+    const stages = [arm.asr, arm.llm, arm.tts, arm.a2a].filter(Boolean);
+    const label = stages.length ? stages.join(' → ') : row.querySelector('[name=preset]').selectedOptions[0]?.text;
+    item.append(make('code', name), make('strong', arm.id), make('span', label, 'quiet'));
+    return item;
+  });
+  el('plan-items').replaceChildren(...preview);
   return !el('run').disabled;
 }
 function addArm() {
   const index = ++nextArm, row = make('div', undefined, 'arm');
   const head = make('div', undefined, 'arm-head'), grid = make('div', undefined, 'grid');
+  head.append(make('code', '', 'arm-index'));
   row.append(head, grid);
   const mode = isAudio() ? selectField(head, '助手类型', 'mode', {cascade: '级联 · ASR / LLM / TTS', native: '原生 · A2A'},
     el('arms').children.length === 1 ? 'native' : 'cascade') : null;
@@ -121,7 +133,7 @@ function addArm() {
   }
   const remove = make('button', '移除', 'remove');
   remove.type = 'button';
-  remove.onclick = () => { row.remove(); count(); };
+  remove.onclick = () => { row.remove(); el('planned').hidden = false; count(); };
   head.append(remove);
   function stages() {
     grid.replaceChildren();
@@ -150,6 +162,7 @@ function configure() {
   el('text-mode').disabled = interaction;
   el('provider').disabled = interaction;
   el('persona').disabled = interaction;
+  el('preference-row').hidden = interaction;
   el('style').disabled = false;
   const human = !audio && el('text-mode').value === 'human';
   el('dynamic-input').hidden = human;
@@ -159,7 +172,7 @@ function configure() {
     : '完成真人会话后，使用「带入实验运行台」复用逐轮输入。';
   el('compatibility').textContent = audio
     ? '级联和原生 A2A 接收同一份 WAV。严格 A/B 还须保持同一场景和座位。'
-    : interaction ? '合成确定性模式。乘员从剧本中的意图和话语选项插话，种子控制选项；内存接收端确认合成 PCM 的已播位置。'
+    : interaction ? '合成确定性模式。种子控制话语选项，内存接收端确认合成 PCM 的已播位置。'
     : '该剧本接收动态或真人文本用户。级联或原生 A2A 请选固定 WAV 场景。';
   if (!audio) el('seeds').value = String(scene.script.environment.seed);
   el('arms').replaceChildren(); nextArm = 0; addArm();
@@ -194,8 +207,9 @@ function inputLabel(row) {
 function runRow(row, history) {
   const btn = make('button', undefined, history ? 'history-item' : 'result-row');
   btn.type = 'button'; btn.dataset.runId = row.run_id;
+  const tone = row.task === 'passed' ? 'passed' : row.task === 'review' ? 'review' : 'failed';
   btn.append(make('strong', row.assistant + ' · ' + inputLabel(row)), make('span',
-    statusText[row.execution] + ' / ' + statusText[row.task] + ' · ' + (row.commits == null ? '提交记录缺失' : row.commits + ' 笔提交')),
+    statusText[row.execution] + ' / ' + statusText[row.task] + ' · ' + (row.commits == null ? '提交记录缺失' : row.commits + ' 笔提交'), tone),
     make('small', (history ? row.scenario + ' · ' : '') + row.run_id.slice(0, 12)));
   btn.onclick = () => openRun(row.run_id);
   return btn;
@@ -204,6 +218,11 @@ async function historyRows() {
   const {runs} = await request('runs');
   el('history').replaceChildren(...runs.map(r => runRow(r, true)));
   if (!runs.length) el('history').append(make('p', '尚无已保存的运行。', 'hint'));
+  markRun(el('run-id').value);
+}
+function markRun(id) {
+  for (const button of document.querySelectorAll('button[data-run-id]'))
+    button.setAttribute('aria-pressed', String(button.dataset.runId === id));
 }
 async function run() {
   if (!count()) return;
@@ -217,7 +236,8 @@ async function run() {
     const result = await request('runs', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({request_id: retry.id, ...config})});
     retry = null;
-    el('batch').hidden = false; el('batch-count').textContent = result.runs.length + ' 组';
+    el('planned').hidden = true;
+    el('batch').hidden = false; el('batch-count').textContent = result.runs.length + ' 次运行';
     el('batch-rows').replaceChildren(...result.runs.map(row => runRow(row, false)));
     await historyRows(); openRun(result.runs[0].run_id);
     status('已保存 ' + result.runs.length + ' 次运行。');
@@ -225,12 +245,52 @@ async function run() {
   finally { el('setup').disabled = false; busy = false; count(); }
 }
 const json = value => JSON.stringify(value, null, 2);
+function showIdentity(report) {
+  const node = el('stage-versions'), runtime = report.provenance;
+  if (!runtime) {
+    node.replaceChildren(make('span', '此报告未记录版本。', 'hint'));
+    return;
+  }
+  node.replaceChildren(make('p', 'Python ' + runtime.python + ' · Git ' + (runtime.git_commit || '未知'), 'digest'),
+    make('p', '源码 SHA-256 ' + runtime.source_sha256, 'digest'));
+  for (const stage of runtime.stages) {
+    const version = stage.source === 'local_fixture' ? '本机夹具 · SHA-256 ' + stage.fixture_sha256
+      : stage.source === 'peer_reported' ? '对端自报 · ' + stage.requested_model + ' → ' + stage.resolved_model + ' @ ' + stage.model_revision
+      : stage.source === 'not_started' ? '未启动' : '版本未知';
+    const row = make('div', undefined, 'line');
+    row.append(make('strong', stage.role + ' / ' + stage.adapter + ' · ' + stage.state),
+      make('p', version, 'digest'));
+    node.append(row);
+  }
+}
+function showChecks(report) {
+  const panel = el('check-summary'), score = report.task.score;
+  panel.replaceChildren();
+  if (!score?.checks) return;
+  const active = score.coverage || [], remaining = active.filter(w => w.status !== 'triggered');
+  const passed = score.checks.filter(c => c.status === 'passed').length;
+  const coverage = active.length ? ' · 触发 ' + (active.length - remaining.length) + '/' + active.length + ' 个窗口' : '';
+  panel.append(make('strong', '断言通过 ' + passed + '/' + score.checks.length + coverage));
+  if (remaining.length) panel.append(make('p', '未触发 · ' + remaining.map(w => w.step_id).join('、'), 'review'));
+  for (const item of score.checks.filter(c => c.status !== 'passed')) {
+    const line = make('p', item.label + ' · ' + item.reason, item.status === 'failed' ? 'failed' : 'review');
+    if (item.orders.length) {
+      const order = item.orders.at(-1), link = make('a', '定位 #' + order);
+      link.href = '/replay#run=' + report.run_id + '&event=' + order;
+      line.append(' ', link);
+    }
+    panel.append(line);
+  }
+}
 async function readRun(id) {
   const version = ++opening;
   try {
     const r = await request('runs/' + id);
     if (version !== opening) return;
     el('report').hidden = false; el('run-id').value = r.run_id;
+    markRun(id);
+    el('planned').hidden = true;
+    showIdentity(r); showChecks(r);
     el('open-replay').href = '/replay#run=' + r.run_id;
     el('download').href = '/api/experiments/runs/' + r.run_id;
     el('download').download = r.run_id + '.json';
@@ -262,7 +322,7 @@ async function readRun(id) {
     }));
     el('recording-info').replaceChildren(make('pre', json(r.recording)), ...r.missing_data.map(m => make('p', m.field + ' · ' + m.reason, 'hint')));
     el('snapshot').textContent = json({config_sha256: r.config_sha256, config: r.config, task: r.task});
-    status('已打开运行 ' + id + '。');
+    status('已打开运行 ' + id.slice(0, 12));
   } catch (err) { if (version === opening) { el('report').hidden = true; status(err.message, true); } }
 }
 async function initialize() {
@@ -289,8 +349,9 @@ async function initialize() {
     window.history.replaceState(null, '', '/experiments');
   }
   el('setup').disabled = false;
+  initSuites();
   await historyRows(); status('配置就绪。');
-  if (location.hash.startsWith('#run=')) await readRun(location.hash.slice(5));
+  routeExperiment();
 }
 function applySelection(seed) {
   if (seed.user.mode === 'recording') {
@@ -318,8 +379,14 @@ function applySelection(seed) {
 }
 el('scene').onchange = configure;
 el('text-mode').onchange = configure;
-el('setup').oninput = () => { if (catalog) count(); };
-el('add-arm').onclick = addArm; el('run').onclick = run;
+el('setup').oninput = event => {
+  if (!catalog) return;
+  el('planned').hidden = false;
+  // Scene and pipeline changes replace the arm fields in their change handler.
+  if (!event.target.matches('#scene, #text-mode, [name=mode]')) count();
+};
+el('add-arm').onclick = () => { el('planned').hidden = false; addArm(); };
+el('run').onclick = run;
 el('refresh').onclick = () => historyRows().catch(err => status(err.message, true));
 el('lookup').onsubmit = e => { e.preventDefault(); openRun(el('run-id').value.trim()); };
 el('recording').onchange = () => {
@@ -342,8 +409,20 @@ el('wav').onchange = async event => {
   } catch (err) { status(err.message + '。请重新选择录音种子或上传有效 WAV。', true); }
   finally { event.target.value = ''; el('setup').disabled = false; count(); }
 };
-window.onhashchange = () => {
-  if (location.hash.startsWith('#run=')) readRun(location.hash.slice(5));
-  else { ++opening; el('report').hidden = true; }
-};
+function routeExperiment() {
+  const suite = /^#suite(?:=[a-f0-9]{32})?$/.test(location.hash);
+  el('single').hidden = suite;
+  el('suite').hidden = !suite;
+  el('single-view').setAttribute('aria-pressed', String(!suite));
+  el('suite-view').setAttribute('aria-pressed', String(suite));
+  if (suite) {
+    ++opening;
+    openSuite(location.hash.slice(7));
+  } else {
+    leaveSuite();
+    if (/^#run=[a-f0-9]{32}$/.test(location.hash)) readRun(location.hash.slice(5));
+    else { ++opening; el('report').hidden = true; el('planned').hidden = false; }
+  }
+}
+window.addEventListener('hashchange', () => { if (catalog) routeExperiment(); });
 initialize().catch(err => status(err.message, true));

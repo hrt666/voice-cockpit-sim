@@ -5,13 +5,14 @@ import sqlite3
 
 from ..tasks.schema import object_fields, parse
 from ..users.runtime import MAX_REQUEST_BYTES
-from ..web import STATIC_DIR
+from ..web import asset
 from .config import MAX_WAV_BYTES, catalog, register_wav
 from .service import run_matrix
 from .suites import create_suite, download_suite, read_suite, run_unit
 
 ASSETS = {"/experiments": ("experiments.html", "text/html"),
           "/assets/experiments.js": ("experiments.js", "text/javascript"),
+          "/assets/suites.js": ("suites.js", "text/javascript"),
           "/assets/experiments.css": ("experiments.css", "text/css")}
 
 
@@ -21,7 +22,7 @@ def get(handler):
     try:
         if path in ASSETS:
             name, mime = ASSETS[path]
-            return handler._send(200, (STATIC_DIR / name).read_bytes(),
+            return handler._send(200, asset(name),
                                  mime + "; charset=utf-8")
         if path == "/api/experiments/catalog":
             return handler._send(200, catalog(store, handler.server.providers))

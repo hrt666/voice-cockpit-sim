@@ -82,6 +82,7 @@ export function applyEvaluation(side, report, evaluation) {
   side.verdict = Object.hasOwn(keys, evaluation?.status) ? evaluation.status : 'insufficient';
   side.scoreSource = 'evaluate_interaction · 宿主时间线与模拟引擎账本';
   side.interaction = true;
+  side.coverage = evaluation?.coverage || [];
   side.reasons = [];
   for (const check of evaluation?.checks || []) {
     const orders = (check.orders || []).filter(Number.isInteger);

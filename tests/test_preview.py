@@ -3,10 +3,37 @@
 import json
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
 from http.client import HTTPConnection
 from threading import Barrier, Thread
 
 from cabin.preview import PanelServer
+from cabin.web import asset
+
+
+class PageLinks(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.elements = []
+
+    def handle_starttag(self, tag, attrs):
+        self.elements.append((tag, dict(attrs)))
+
+
+class NavigationTests(unittest.TestCase):
+    def test_shared_navigation_and_control_targets(self):
+        for path in ("/", "/tasks", "/experiments", "/replay"):
+            with self.subTest(path=path):
+                page = PageLinks()
+                page.feed(asset((path[1:] or "panel") + ".html").decode())
+                ids = [a["id"] for _, a in page.elements if "id" in a]
+                self.assertEqual(len(ids), len(set(ids)))
+                self.assertEqual([a["href"] for t, a in page.elements
+                                  if t == "a" and a.get("aria-current") == "page"], [path])
+                self.assertIn("main", ids)
+                for _, attrs in page.elements:
+                    for key in ("for", "aria-controls", "aria-describedby", "aria-labelledby"):
+                        self.assertTrue(set(attrs.get(key, "").split()) <= set(ids), (key, attrs))
 
 
 class PreviewTests(unittest.TestCase):
@@ -69,6 +96,27 @@ class PreviewTests(unittest.TestCase):
             status, error = self.request(path, body)
             self.assertEqual(status, 400)
             self.assertIn("events[0].when.value", error["error"])
+
+    def test_workbench_routes_serve_local_assets_only(self):
+        assets = set()
+        for path in ("/", "/tasks", "/experiments", "/replay"):
+            status, html = self.request(path)
+            self.assertEqual(status, 200)
+            self.assertNotIn("{{", html)
+            page = PageLinks()
+            page.feed(html)
+            for tag, attrs in page.elements:
+                if tag == "link" or (tag == "script" and "src" in attrs):
+                    href = attrs.get("href") or attrs["src"]
+                    self.assertTrue(href.startswith("/assets/"), href)
+                    assets.add(href)
+        self.assertTrue({"/assets/workbench.css", "/assets/workbench.js", "/assets/suites.js"} <= assets)
+        for path in assets:
+            status, content = self.request(path)
+            self.assertEqual(status, 200, path)
+            self.assertEqual(content.encode(), asset(path.split("/")[-1]))
+        self.assertEqual(self.request("/assets/navigation.html")[0], 404)
+        self.assertEqual(self.request("/assets/suites.js", headers={"Origin": "https://other.invalid"})[0], 403)
 
     def test_task_runs_are_isolated_and_only_accept_local_presets(self):
         _, library = self.request("/api/tasks")

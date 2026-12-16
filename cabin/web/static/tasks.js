@@ -149,6 +149,8 @@ function intentEditor(intent) {
   const row = authorRow(el('case-intents'), intent.options[0].text, intent.id);
   row.dataset.intent = intent.id;
   const grid = make('div', undefined, 'grid'), windows = catalog.interaction.windows;
+  const timing = make('span', windows[intent.when.kind], 'window-label');
+  row.querySelector('summary').append(timing);
   row.append(grid);
   const windowType = field(grid, '触发窗口', intent.when, 'kind', windows);
   const threadControl = control(grid, '观察哪项任务', 'select', 'window-thread');
@@ -157,6 +159,8 @@ function intentEditor(intent) {
   threadControl.oninput = () => { intent.when.thread = threadControl.value; };
   windowType.oninput = () => {
     intent.when.kind = windowType.value;
+    timing.textContent = windows[windowType.value];
+    countWindows();
     threadControl.disabled = windowType.value === 'any';
     if (threadControl.disabled) delete intent.when.thread;
     else intent.when.thread = threadControl.value;
@@ -181,6 +185,11 @@ function intentEditor(intent) {
     }
   }
 }
+function countWindows() {
+  const intents = interactionDraft.intents;
+  const n = intents.filter(intent => ['task_active', 'playback_active'].includes(intent.when.kind)).length;
+  el('window-count').textContent = intents.length + ' 项意图 · ' + n + ' 个执行或播报中窗口';
+}
 function showInteraction(value) {
   interactionDraft = value ? structuredClone(value) : null;
   const enabled = Boolean(interactionDraft);
@@ -191,6 +200,7 @@ function showInteraction(value) {
   for (const option of el('user-mode').options) option.disabled = enabled && option.value !== 'dynamic';
   if (enabled) { el('user-mode').value = 'dynamic'; el('provider').value = 'rules'; }
   refreshMode();
+  showStyleHint();
   el('interaction-result').hidden = true;
   el('goal').oninput = null;
   if (!enabled) return;
@@ -200,8 +210,8 @@ function showInteraction(value) {
     if (!option.disabled) option.textContent = assistants[option.value];
   }
   if (!(el('assistant').value in assistants)) el('assistant').value = 'outdoors';
-  el('channel').textContent = '动态文本乘员根据当前任务、反馈和播报游标选择下一次发言。使用本机模拟数据。';
-  el('dynamic-options').hidden = true;
+  el('channel').textContent = '规则乘员依据当前任务、反馈和播报游标发言。打断使用模拟时钟。';
+  countWindows();
   const spec = interactionDraft;
   el('case-id').textContent = spec.case_id + ' · ' + spec.version;
   for (const id of ['case-brief', 'case-source', 'case-intents', 'case-acceptance', 'case-forbidden'])
@@ -258,7 +268,12 @@ async function runInteraction() {
     ' · 任务' + (labels[row.task] || row.task);
   const errors = result.errors.map(error => error.message);
   const count = row.commits == null ? '未取得车机提交记录' : row.commits + ' 笔车机提交';
-  el('interaction-evidence').textContent = [count, ...errors].join(' · ');
+  const {coverage = [], checks = []} = result.task.score || {};
+  const windows = coverage.length
+    ? ['触发 ' + coverage.filter(w => w.status === 'triggered').length + '/' + coverage.length + ' 个窗口'] : [];
+  const findings = checks.filter(c => c.status !== 'passed').map(c => c.id + ' ' + (labels[c.status] || c.status));
+  el('interaction-evidence').textContent = [count, ...windows, ...findings, ...errors].join(' · ');
+  el('interaction-outcome').className = row.task === 'passed' ? 'passed' : 'failed';
   el('interaction-replay').href = '/replay#run=' + row.run_id;
   el('interaction-history').href = '/experiments#run=' + row.run_id;
   el('interaction-result').hidden = false;
@@ -282,6 +297,31 @@ function listEntry(key, script, label, groupId) {
   if (!entries.has(key)) group.append(new Option(label, key));
   group.hidden = false;
   entries.set(key, script);
+  if (groupId === 'preset-entries') return;
+  const section = el(groupId === 'journey-entries' ? 'journey-list' : 'personal-list');
+  if (![...section.children].some(button => button.value === key)) {
+    const button = make('button', script.title);
+    button.type = 'button';
+    button.value = key;
+    button.onclick = () => openEntry(key);
+    if (section.id === 'personal-list') button.textContent = label;
+    section.append(button);
+  }
+}
+function filterLibrary() {
+  const query = el('library-filter').value.trim().toLowerCase();
+  let visible = 0;
+  for (const button of el('script-library').querySelectorAll('section button')) {
+    const search = button.textContent + ' ' + entries.get(button.value).id;
+    button.hidden = !search.toLowerCase().includes(query);
+    if (!button.hidden) visible++;
+  }
+  for (const section of el('script-library').querySelectorAll('section'))
+    section.hidden = Boolean(query) && !section.querySelector('button:not([hidden])');
+  el('no-match').hidden = Boolean(visible);
+  const n = el('personal-list').childElementCount;
+  el('personal-count').textContent = n;
+  el('personal-empty').hidden = n > 0;
 }
 function openEntry(key) {
   if (key === active) return;
@@ -299,8 +339,13 @@ function addPreset(key, script) {
 function selectEntry(key) {
   active = key;
   el('library').value = key;
-  for (const button of el('preset-choices').children)
+  for (const button of el('script-library').querySelectorAll('section button'))
     button.setAttribute('aria-pressed', String(button.value === key));
+  const script = entries.get(key);
+  const origin = key.startsWith('draft/') ? '未保存副本' : key.startsWith('example/') ?
+    (script.interaction ? '预制剧本' : '开放旅程') : key.startsWith('import/') ? '已导入' : '我的剧本';
+  el('selection-context').textContent = origin + ' / ' + (script.interaction?.case_id || script.id);
+  filterLibrary();
   el('save').textContent = key.startsWith('draft/') || (key.startsWith('example/') && entries.get(key).interaction)
     ? '保存为我的副本' : '保存到浏览器';
 }
@@ -346,6 +391,7 @@ async function operate(action) {
         listEntry(key, result.script, '已保存 · ' + result.script.title + ' · ' + short, 'personal-entries');
         if (active.startsWith('draft/')) {
           el('library').selectedOptions[0].remove();
+          el('personal-list').querySelector('[aria-pressed=true]')?.remove();
           edits.delete(active); entries.delete(active);
         }
         edits.delete(key); show(key);
@@ -482,12 +528,14 @@ async function init() {
       } catch { unavailable++; }
     }
   } catch { unavailable++; }
-  show(entries.keys().next().value); el('workspace').disabled = false;
+  const initial = 'example/' + location.hash.slice(1);
+  show(entries.has(initial) ? initial : entries.keys().next().value); el('workspace').disabled = false;
   if (unavailable) status('示例已载入。部分本地草稿无法读取，可导入 JSON。', true);
 }
 el('library').onchange = e => openEntry(e.target.value);
+el('library-filter').oninput = filterLibrary;
 // Keep the catalog entry selectable in its original form while its unsaved copy is edited.
-el('script-panel').addEventListener('input', event => {
+function editPreset(event) {
   if (!interactionDraft) return;
   const label = '未保存 · ' + interactionDraft.case_id + ' · ' + (el('title').value.trim() || '未命名');
   if (active.startsWith('example/')) {
@@ -496,8 +544,11 @@ el('script-panel').addEventListener('input', event => {
     selectEntry(key);
   } else if (active.startsWith('draft/') && event.target === el('title')) {
     el('library').selectedOptions[0].textContent = label;
+    el('personal-list').querySelector('[aria-pressed=true]').textContent = label;
   }
-});
+}
+el('script-panel').addEventListener('input', editPreset);
+el('seed').addEventListener('input', editPreset);
 el('policy').onchange = () => {
   const next = catalog.policies[el('policy').value];
   boundaries(el('policy').value, next.phases, next.endings); dirty();
@@ -507,7 +558,9 @@ el('add-event').onclick = () => {
   while (used.has('event-' + n)) n++;
   addEvent({id:'event-' + n, when:{field:'minute', op:'gte', value:6}, set:{weather:'showers'}}); dirty();
 };
-el('workspace').addEventListener('input', e => { if (e.target.id !== 'library' && e.target.id !== 'file') dirty(); });
+el('workspace').addEventListener('input', e => {
+  if (!['library', 'library-filter', 'file'].includes(e.target.id)) dirty();
+});
 for (const action of ['validate', 'save', 'export', 'run']) el(action).onclick = () => operate(action);
 el('report').onclick = () => { if (report) download(report.config.script.id + '-run.json', report); };
 el('import').onclick = () => el('file').click();

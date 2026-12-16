@@ -28,6 +28,9 @@ function refreshMode() {
   if (!spec.assistants[selected] || spec.assistants[selected].channel !== channel)
     el('assistant').value = Array.from(el('assistant').options).find(o => !o.disabled).value;
   el('dynamic-options').hidden = mode !== 'dynamic';
+  el('strategy-row').hidden = el('persona-row').hidden = Boolean(interactionDraft);
+  el('seed-row').hidden = audio;
+  el('execution-mode').textContent = audio ? 'PCM' : '文本';
   el('script-panel').hidden = audio; el('script-library').hidden = audio;
   el('clip-panel').hidden = !audio;
   if (!audio) el('input-player').pause();

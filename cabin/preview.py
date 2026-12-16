@@ -14,7 +14,7 @@ from .tasks.schema import MAX_BYTES, object_fields, parse, validate
 from .users.providers import load_providers
 from .users.runtime import MAX_REQUEST_BYTES, recording_info, run_user, uploaded_pcm
 from .users.spec import AUDIO_DIR, user_catalog
-from .web import STATIC_DIR
+from .web import asset
 
 
 class PanelServer(ThreadingHTTPServer):
@@ -23,7 +23,7 @@ class PanelServer(ThreadingHTTPServer):
         self.providers = load_providers(user_config) if user_config is not None else {}
         self.engine = Engine()
         self.lock = Lock()
-        self.html = (STATIC_DIR / "panel.html").read_bytes()
+        self.html = asset("panel.html")
         super().__init__(("127.0.0.1", port), Handler)
 
     def snapshot(self):
@@ -73,11 +73,15 @@ class Handler(BaseHTTPRequestHandler):
             return experiment_http.get(self)
         if self.path == "/":
             self._send(200, self.server.html, "text/html; charset=utf-8")
+        elif self.path in ("/assets/workbench.css", "/assets/panel.css"):
+            self._send(200, asset(self.path.split("/")[-1]), "text/css; charset=utf-8")
+        elif self.path == "/assets/workbench.js":
+            self._send(200, asset("workbench.js"), "text/javascript; charset=utf-8")
         elif self.path in ("/tasks", "/assets/tasks.js", "/assets/tasks.css", "/assets/users.js"):
             name, mime = {"/tasks": ("tasks.html", "text/html"), "/assets/tasks.js": ("tasks.js", "text/javascript"),
                           "/assets/users.js": ("users.js", "text/javascript"),
                           "/assets/tasks.css": ("tasks.css", "text/css")}[self.path]
-            self._send(200, (STATIC_DIR / name).read_bytes(), mime + "; charset=utf-8")
+            self._send(200, asset(name), mime + "; charset=utf-8")
         elif self.path == "/api/tasks":
             self._send(200, {**tasks.catalog(), "users": user_catalog(self.server.providers)})
         elif self.path == "/assets/set-temperature.wav":
