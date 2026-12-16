@@ -134,8 +134,49 @@ const {initSuites, openSuite, leaveSuite} = (() => {
       }
     }
     tr.append(result, actions);
-    tr.hidden = el('suite-diff').checked && ['passed', 'stable'].includes(row.status) && row.gate !== 'failed';
+    tr.dataset.case = row.case;
+    tr.dataset.seed = row.seed;
+    tr.dataset.stable = ['passed', 'stable'].includes(row.status) && row.gate !== 'failed' ? 'yes' : 'no';
     return tr;
+  }
+
+  function initFilters() {
+    const group = el('queue-filter'), scenario = el('queue-case'), seed = el('queue-seed');
+    group.hidden = !suite || suite.config.seeds.length === 1;
+    const id = suite?.id || '';
+    if (group.dataset.batch === id) return;
+    group.dataset.batch = id;
+    scenario.replaceChildren(new Option('全部剧本', ''));
+    seed.replaceChildren(new Option('全部种子', ''));
+    if (!suite) return;
+    for (const item of suite.config.cases) scenario.add(new Option(caseName(item), item));
+    for (const value of suite.config.seeds) seed.add(new Option('种子 ' + value, value));
+    el('suite-diff').checked = false;
+    try {
+      const last = JSON.parse(sessionStorage.getItem('cabin.queue-filters'));
+      if (last?.id === id) {
+        scenario.value = last.scenario;
+        seed.value = last.seed;
+        el('suite-diff').checked = last.diff;
+      }
+    } catch { /* Filtering also works with session storage disabled. */ }
+  }
+
+  function filterRows(save = false) {
+    const scenario = el('queue-case').value, seed = el('queue-seed').value, diff = el('suite-diff').checked;
+    let count = 0;
+    for (const tr of el('suite-rows').rows) {
+      const data = tr.dataset;
+      tr.hidden = Boolean((scenario && scenario !== data.case) || (seed && seed !== data.seed)
+        || (diff && data.stable === 'yes'));
+      if (!tr.hidden) count++;
+    }
+    el('suite-none').hidden = count > 0;
+    el('queue-matches').textContent = '显示 ' + count + ' 组 · 导出保留全批';
+    if (!save || !suite) return;
+    try {
+      sessionStorage.setItem('cabin.queue-filters', JSON.stringify({id: suite.id, scenario, seed, diff}));
+    } catch { /* The filters themselves are independent of storage. */ }
   }
 
   function updateProgress(snapshot) {
@@ -153,7 +194,7 @@ const {initSuites, openSuite, leaveSuite} = (() => {
     const gate = el('gate-status');
     gate.textContent = '门禁' + (snapshot.gate === 'pending' ? '待定' : statuses[snapshot.gate]);
     gate.className = tone(snapshot.gate);
-    el('suite-none').hidden = Boolean(el('suite-rows').querySelector('tr:not([hidden])'));
+    filterRows();
   }
 
   function controlsState() {
@@ -161,6 +202,7 @@ const {initSuites, openSuite, leaveSuite} = (() => {
     el('suite-pause').hidden = !running;
     el('suite-pause').disabled = pause;
     el('suite-diff').disabled = running;
+    el('queue-case').disabled = el('queue-seed').disabled = running;
     el('suite-resume').hidden = running || !suite || suite.done === suite.total;
     el('suite-export').hidden = running || !suite;
     el('suite-refresh').disabled = running;
@@ -169,6 +211,7 @@ const {initSuites, openSuite, leaveSuite} = (() => {
   }
 
   function render(snapshot) {
+    initFilters();
     const [a, b] = snapshot.config.assistants;
     el('queue-a').textContent = a ? 'A · ' + a : '基线 A';
     el('queue-b').textContent = 'B · ' + b;
@@ -215,7 +258,9 @@ const {initSuites, openSuite, leaveSuite} = (() => {
 
   function copyConfig(config) {
     checkboxes().forEach(input => { input.checked = config.cases.includes(input.value); });
-    el('suite-seeds').value = config.seeds.join(',');
+    const {seeds} = config;
+    const contiguous = seeds.length > 2 && seeds.every((value, index) => value === seeds[0] + index);
+    el('suite-seeds').value = contiguous ? seeds[0] + '-' + seeds.at(-1) : seeds.join(',');
     el('suite-gate').value = config.gate;
     el('suite-a').value = config.assistants[0];
     el('suite-b').value = config.assistants[1] || '';
@@ -372,7 +417,7 @@ const {initSuites, openSuite, leaveSuite} = (() => {
       status('完成当前组后暂停…');
     };
     el('suite-refresh').onclick = () => openSuite(suite?.id);
-    el('suite-diff').onchange = () => { if (suite) render(suite); else configureQueue(); };
+    for (const id of ['suite-diff', 'queue-case', 'queue-seed']) el(id).onchange = () => filterRows(true);
     el('single-view').onclick = () => {
       if (!el('single').hidden) return;
       location.hash = el('run-id').value ? 'run=' + el('run-id').value : 'single';

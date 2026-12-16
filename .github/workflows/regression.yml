@@ -38,4 +38,4 @@ jobs:
       - name: Exercise local presets, audio fixtures, A/B, replay and downloads
         run: |
           chrome="$(command -v google-chrome || command -v chromium)"
-          "$RUNNER_TEMP/ui/bin/python" scripts/verify_workbench.py --chromium "$chrome"
+          "$RUNNER_TEMP/ui/bin/python" scripts/verify_workbench.py --chromium "$chrome" --full-matrix

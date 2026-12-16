@@ -81,6 +81,7 @@
 #suite-cases label:last-child { border-top: 1px solid var(--line); margin-top: 3px; }
 #suite-cases code { min-width: 62px; color: var(--soft); }
 .queue-head { display: grid; gap: 10px; }
+#queue-filter select { width: auto; font-size: 13px; }
 #archive-result { font-size: 13px; padding: 8px 10px; background: var(--tint); border-left: 2px solid currentColor; }
 progress { width: 100%; height: 5px; accent-color: var(--accent); border: 0; }
 progress::-webkit-progress-bar { background: #e3e7ee; border-radius: 2px; }

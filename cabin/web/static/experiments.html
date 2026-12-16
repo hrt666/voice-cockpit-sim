@@ -136,6 +136,11 @@
           <progress id="suite-progress" max="1" value="0" aria-label="批量回归进度"></progress>
           <div id="suite-metrics" class="metrics"></div>
           <div class="hint" id="suite-state" role="status"></div>
+          <div id="queue-filter" class="actions" hidden>
+            <select id="queue-case" aria-label="按剧本筛选结果"></select>
+            <select id="queue-seed" aria-label="按种子筛选结果"></select>
+            <span id="queue-matches" class="hint" role="status"></span>
+          </div>
         </div>
         <div class="queue-table">
           <table>
@@ -149,7 +154,7 @@
             </tr></thead>
             <tbody id="suite-rows"></tbody>
           </table>
-          <p class="hint pad" id="suite-none" hidden>当前条件下无差异或异常。</p>
+          <p class="hint pad" id="suite-none" hidden>没有符合当前条件的组。</p>
         </div>
         <details id="suite-manifest" hidden>
           <summary>批次标识、版本和配对配置</summary>
