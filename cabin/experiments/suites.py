@@ -101,12 +101,18 @@ def diagnose(report, expected_config, expected_source):
     executed = report["execution"]["status"] == "completed"
     provenance = report.get("provenance", {})
     expected_stage = stage_identity("interaction", expected_config["assistant"]["id"], "completed")
+    pair_key = fingerprint({"scene": expected_config["scenario"], "user": expected_config["user"]})
+    # A dynamic text pair cannot acquire a strict-audio label by changing an
+    # exported flag. Keep this check independent of the full-report checksum.
     aligned = (report["config_sha256"] == fingerprint(expected_config)
                and provenance.get("source_sha256") == expected_source
                and provenance.get("stages") == [expected_stage]
                and provenance.get("evaluator") == "evaluate_interaction"
-               and report["comparison"]["key"] == fingerprint({"scene": expected_config["scenario"],
-                                                              "user": expected_config["user"]}))
+               and report["task"]["source"] == "evaluate_interaction"
+               and report["execution"]["runner"] == "cabin.interaction.run_interaction"
+               and report["recording"] == {"input": None, "output": None}
+               and report["comparison"] == {"kind": "dynamic_seed", "key": pair_key, "strict_audio": False}
+               and report["comparison"]["strict_audio"] is False)
     replay = {"matches": False}
     if executed and aligned:
         try:
@@ -132,6 +138,7 @@ def diagnose(report, expected_config, expected_source):
         status = "review"
     return {"run_id": report["run_id"], "assistant": expected_config["assistant"]["id"], "status": status,
             "execution": report["execution"]["status"], "task": report["task"]["status"], "aligned": aligned,
+            "report_sha256": fingerprint(report),
             "config_sha256": report["config_sha256"], "comparison_key": report["comparison"]["key"],
             "replay": replay, "issues": issues, "failed_checks": failures, "errors": report["errors"],
             "untriggered": sorted(uncovered), "missing_checks": sorted(missing), "coverage": coverage,

@@ -16,6 +16,7 @@ from cabin.experiments.archive import verify_archive
 from cabin.experiments.store import RunStore
 from cabin.experiments.suites import create_suite, download_suite, read_suite, run_unit
 from cabin.preview import PanelServer
+from cabin.tasks.service import fingerprint
 from tests.test_regression_suite import request
 
 
@@ -96,6 +97,31 @@ class ArchiveTests(unittest.TestCase):
                 verify_archive(body.getvalue())
         with self.assertRaisesRegex(ValueError, "16 MiB"):
             verify_archive(bytes(16 * 1024 * 1024 + 1))
+
+    def test_metadata_is_bound_to_the_export_without_becoming_a_real_audio_claim(self):
+        summary, data = self.saved(cases=["task-08"], gate="all_pass", assistants=["outdoors"])
+        run = "runs/" + summary["rows"][0]["runs"][0]["run_id"] + ".json"
+        self.assertEqual(verify_archive(data)["gate"], "passed")
+        for i, edit in enumerate((
+            lambda r: r["comparison"].update(strict_audio=True),
+            lambda r: r["recording"].update(input={"sha256_pcm": "a" * 64}),
+            lambda r: r.update(missing_data=[]),
+            lambda r: r.update(created_at="2020-01-01T00:00:00+00:00"),
+            lambda r: r["timeline"][1].update(elapsed_ms=9876),
+        )):
+            with self.subTest(i=i), self.assertRaises(ValueError):
+                verify_archive(changed(data, run, edit))
+
+        # A matching digest must not bypass independent execution or input type checks.
+        for edit in (lambda r: r["comparison"].update(strict_audio=True),
+                     lambda r: r["timeline"][5]["data"].update(virtual_ms=888)):
+            patched = changed(data, run, edit)
+            with zipfile.ZipFile(BytesIO(patched)) as contents:
+                checksum = fingerprint(json.loads(contents.read(run)))
+            patched = changed(patched, "summary.json",
+                              lambda s: s["rows"][0]["runs"][0].update(report_sha256=checksum))
+            with self.assertRaisesRegex(ValueError, "重放不一致"):
+                verify_archive(patched)
 
     def test_http_uses_only_same_origin_local_archive(self):
         _, data = self.saved(cases=["task-04"], gate="all_pass")

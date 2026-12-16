@@ -4,6 +4,7 @@ import argparse
 import json
 import tempfile
 import zipfile
+from hashlib import sha256
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -110,6 +111,10 @@ def archive(page, folder, name):
                 key = run_info["run_id"]
                 ids.append(key)
                 report = json.loads(z.read("runs/" + key + ".json"))
+                encoded = json.dumps(report, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+                assert sha256(encoded).hexdigest() == run_info["report_sha256"]
+                assert report["comparison"]["kind"] == "dynamic_seed"
+                assert report["comparison"]["strict_audio"] is False
                 assert report["run_id"] == key and report["batch_id"] == row["batch_id"]
                 assert report["config"]["user"]["seed"] == row["seed"]
                 assert report["config_sha256"] == run_info["config_sha256"]

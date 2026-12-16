@@ -108,6 +108,22 @@ class SuiteTests(unittest.TestCase):
         self.assertEqual(result["status"], "error")
         self.assertTrue(result["replay"]["score_mismatch"])
 
+    def test_dynamic_interactions_cannot_be_relabelled_as_audio_or_another_runner(self):
+        plan = request(cases=["task-08"], gate="all_pass", assistants=["outdoors"])
+        suite = create_suite(plan, self.store)
+        run, = run_unit(suite["id"], 0, self.store)["runs"]
+        report = self.store.get(run["run_id"])
+        for field, edit in (("comparison", {"kind": "fixed_wav"}), ("comparison", {"strict_audio": True}),
+                            ("recording", {"output": {"sha256_pcm": "f" * 64}}),
+                            ("execution", {"runner": "cabin.users.runtime.run_pcm"}),
+                            ("task", {"source": "score_clip"})):
+            with self.subTest(field=field, edit=edit):
+                changed = deepcopy(report)
+                changed[field].update(edit)
+                result = diagnose(changed, report["config"], suite["runtime"]["source_sha256"])
+                self.assertEqual(result["status"], "error")
+                self.assertFalse(result["aligned"])
+
     def test_retries_across_tabs_and_after_post_commit_fault_do_not_duplicate_runs(self):
         plan = request(cases=["task-07"], gate="all_pass")
         key = create_suite(plan, self.store)["id"]

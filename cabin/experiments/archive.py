@@ -63,6 +63,8 @@ def _verify(archive):
             if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{32}", key):
                 raise ValueError("运行标识无效")
             report = load("runs/" + key + ".json")
+            if fingerprint(report) != arm["report_sha256"]:
+                raise ValueError(f"{label} / {key} 的完整报告摘要与批次不符")
             expected = configs[arm["assistant"]]
             if (report["schema"] != "cabin.experiment-run.v1" or report["run_id"] != key
                     or report["batch_id"] != unit["batch_id"] or fingerprint(report["config"]) != fingerprint(expected)):
