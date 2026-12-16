@@ -122,8 +122,65 @@ class ChallengeEvidenceTests(unittest.TestCase):
         overreach = self.report(7, "premature")
         self.assertEqual(check(overreach, "cancel-climate")["status"], "failed")
         self.assertEqual(check(overreach, "climate-kept")["status"], "failed")
+        self.assertEqual(check(overreach, "signature-dish")["status"], "passed")
         event(report, "task.cancelled")["data"]["request_id"] = "wrong"
         self.assertEqual(check(report, "scoped-cancel")["status"], "failed")
+
+    def test_authorization_requires_agreement_of_option_text_and_delivered_actions(self):
+        clean = self.report(withdraw_budget(), style="礼貌")
+        for change in ({"option_index": 77}, {"actions": []}, {"slots": {"actions": []}},
+                       {"text": "把下限保留，上限取消。"}):
+            with self.subTest(change=change):
+                broken = deepcopy(clean)
+                event(broken, "user.utterance", step_id="withdraw")["data"].update(change)
+                self.assertEqual(check(broken, "inputs")["status"], "failed")
+        bad = self.report(7)
+        event(bad, "user.utterance", step_id="cancel-nav")["data"]["option_index"] = -1
+        self.assertEqual(check(bad, "scope")["status"], "failed")
+
+    def test_published_result_requires_same_spoken_names_ratings_and_order(self):
+        for number, item, key in ((withdraw_budget(), "nb_home", "withdraw-bound"),
+                                  (4, "nb_tide_house", "filters"), (7, "hz_lotus", "distance-order")):
+            report = self.report(number)
+            speech = event(report, "speech.segment", item_id=item)
+            speech["data"]["text"] = "旁边的店，评分 5.0"
+            finding = check(report, key)
+            self.assertEqual(finding["status"], "failed")
+            self.assertIn(speech["order"], finding["orders"])
+        report = self.report(withdraw_budget())
+        event(report, "speech.segment", item_id="nb_home")["kind"] = "missing"
+        self.assertEqual(check(report, "withdraw-bound")["status"], "insufficient")
+
+    def test_playback_and_pending_snapshots_must_link_to_real_trigger(self):
+        for case, step, mutation in ((7, "cancel-nav", "pending"), (8, "this-film", "raw"),
+                                     (8, "this-film", "snapshot"), (8, "this-film", "offset")):
+            with self.subTest(change=mutation):
+                report = self.report(case)
+                user = event(report, "user.utterance", step_id=step)["data"]
+                if mutation == "pending":
+                    user["pending"] = []
+                elif mutation == "raw":
+                    event(report, "playback.segment_heard")["kind"] = "missing"
+                elif mutation == "snapshot":
+                    user["playback"]["last_heard_candidate"] = "film_dawn"
+                else:
+                    user["playback"]["cursor"]["sample_offset"] = 0
+                result = evaluate_interaction(report)
+                window = next(w for w in result["coverage"] if w["step_id"] == step)
+                self.assertEqual(window["status"], "not_triggered")
+                self.assertNotEqual(result["status"], "passed")
+
+    def test_marker_digest_and_movie_entity_are_independent_evidence(self):
+        report = self.report(8)
+        event(report, "speech.segment", step_id="movies")["data"]["consumed_sha256"] = "0" * 64
+        self.assertEqual(check(report, "sink")["status"], "failed")
+        report = self.report(8)
+        spoken = event(report, "speech.segment", step_id="this-film")["data"]
+        spoken["text"] = spoken["text"].replace("星港灯塔", "潮汐来信")
+        self.assertEqual(check(report, "heard-reference")["status"], "failed")
+        report = self.report(7)
+        event(report, "speech.segment", step_id="cancel-nav")["data"]["text"] = "隔壁那家，茶香河虾、葱油海鲈"
+        self.assertEqual(check(report, "signature-dish")["status"], "failed")
 
     def test_simulated_heard_prefix_requires_raw_ack_and_complete_resume(self):
         report = self.report(8)

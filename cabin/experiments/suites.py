@@ -15,7 +15,8 @@ from datetime import datetime, timezone
 from ..__main__ import compact
 from ..interaction import verify_replay
 from ..interaction.assistant import PRESETS
-from ..provenance import CREDENTIAL, runtime
+from ..interaction_evaluation import evaluate_interaction
+from ..provenance import CREDENTIAL, runtime, stage_identity
 from ..tasks.schema import EXAMPLES, choice, integer, object_fields, read_script, selection
 from ..tasks.service import fingerprint
 from ..tasks.variants import withdraw_budget
@@ -99,8 +100,11 @@ def diagnose(report, expected_config, expected_source):
     uncovered = required - {c["step_id"] for c in coverage if c["status"] == "triggered"}
     executed = report["execution"]["status"] == "completed"
     provenance = report.get("provenance", {})
+    expected_stage = stage_identity("interaction", expected_config["assistant"]["id"], "completed")
     aligned = (report["config_sha256"] == fingerprint(expected_config)
                and provenance.get("source_sha256") == expected_source
+               and provenance.get("stages") == [expected_stage]
+               and provenance.get("evaluator") == "evaluate_interaction"
                and report["comparison"]["key"] == fingerprint({"scene": expected_config["scenario"],
                                                               "user": expected_config["user"]}))
     replay = {"matches": False}
@@ -116,6 +120,9 @@ def diagnose(report, expected_config, expected_source):
         status = "not_triggered"
     elif missing or not checks or any(c["status"] == "insufficient" for c in issues):
         status = "review"
+    elif evaluate_interaction(report) != score:
+        status = "error"
+        replay["score_mismatch"] = True
     elif report["task"]["status"] == "unfulfilled" and failures:
         status = "failed"
     elif report["task"]["status"] == "passed" and not issues:
@@ -163,7 +170,7 @@ def run_unit(key, index, store):
         raise ValueError("批跑计划不存在")
     integer(index, 0, len(plan["units"]) - 1, "配对序号")
     unit = plan["units"][index]
-    cached = store.suite_results(key).get(index)
+    cached = store.suite_result(key, index)
     if cached:
         return {**unit, **cached}
     if runtime()["source_sha256"] != plan["runtime"]["source_sha256"]:

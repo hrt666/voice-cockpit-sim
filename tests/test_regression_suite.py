@@ -93,6 +93,21 @@ class SuiteTests(unittest.TestCase):
         self.assertEqual(row["runs"][1]["execution"], "completed")
         self.assertEqual(read_suite(summary["id"], self.store)["gate"], "failed")
 
+    def test_model_mismatch_and_modified_scores_block_the_gate(self):
+        plan = request(cases=["task-08"], gate="all_pass", assistants=["outdoors"])
+        summary = create_suite(plan, self.store)
+        outcome, = run_unit(summary["id"], 0, self.store)["runs"]
+        report = self.store.get(outcome["run_id"])
+        source = summary["runtime"]["source_sha256"]
+        for field in ("fixture_sha256", "adapter", "model_revision"):
+            changed = deepcopy(report)
+            changed["provenance"]["stages"][0][field] = "unobserved"
+            self.assertEqual(diagnose(changed, report["config"], source)["status"], "error")
+        report["task"]["score"]["checks"][0]["orders"] = [9000]
+        result = diagnose(report, report["config"], source)
+        self.assertEqual(result["status"], "error")
+        self.assertTrue(result["replay"]["score_mismatch"])
+
     def test_retries_across_tabs_and_after_post_commit_fault_do_not_duplicate_runs(self):
         plan = request(cases=["task-07"], gate="all_pass")
         key = create_suite(plan, self.store)["id"]

@@ -7,6 +7,12 @@ from hashlib import sha256
 from ..audio.fixtures import tone
 
 
+def marker_pcm(text):
+    """The 320-sample marker used by the local semantic playback fixture."""
+    marker = tone(10 + sha256(text.encode()).digest()[0] % 48)
+    return (marker * ((640 + len(marker) - 1) // len(marker)))[:640]
+
+
 @dataclass
 class Speech:
     id: str
@@ -39,9 +45,7 @@ class Output:
         key = f"speech-{len(self.speeches) + 1}"
         segments = []
         for n, part in enumerate(parts):
-            marker = tone(10 + sha256(part["text"].encode()).digest()[0] % 48)
-            pcm = (marker * ((640 + len(marker) - 1) // len(marker)))[:640]
-            segments.append(Segment(f"{key}-{n + 1}", pcm, part.get("item_id")))
+            segments.append(Segment(f"{key}-{n + 1}", marker_pcm(part["text"]), part.get("item_id")))
         sink = FixturePcmSink()
         player = SegmentedPlayback(key, segments, sink, observe=self._observe)
         s = Speech(key, scope, step, parts, player, sink, cause)

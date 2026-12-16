@@ -37,7 +37,8 @@ def evaluate_interaction(report):
         events = _events(report, checks)
         trace = Trace(events, checks)
         plans = _plans(spec)
-        coverage = _required_inputs(trace, plans, checks)
+        style = report["config"].get("user", {}).get("spec", {}).get("style", "")
+        coverage = _required_inputs(trace, plans, checks, style)
         verifier = Criteria(report, trace, plans, checks)
         verifier.spec = spec
         end = verifier.closed

@@ -75,6 +75,12 @@ class RunStore:
         with closing(self.connect()) as db, db:
             db.execute("INSERT OR IGNORE INTO suite_results VALUES (?, ?, ?)", (key, index, compact(result)))
 
+    def suite_result(self, key, index):
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT result FROM suite_results WHERE suite_id = ? AND position = ?",
+                             (key, index)).fetchone()
+            return json.loads(row[0]) if row else None
+
     def suite_results(self, key):
         with closing(self.connect()) as db:
             return {index: json.loads(result) for index, result in db.execute(

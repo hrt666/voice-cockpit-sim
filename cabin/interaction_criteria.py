@@ -24,6 +24,24 @@ def _id(item):
     return item.get("id", item.get("poi_id", item.get("item_id"))) if isinstance(item, dict) else None
 
 
+def _presented_candidates(events, items):
+    """Compare heard names and ratings, not only IDs in the rendered list."""
+    if not events or len(events) < len(items):
+        return _proof(None, "未采集到全部候选的实播分段。", *events)
+    if len(events) != len(items):
+        return _proof(False, "实播候选数量与当前查询回执不同。", *events)
+    for event, item in zip(events, items):
+        d = event.data
+        if d.get("observation") != "sink_acknowledged_pcm" or not d.get("text"):
+            return _proof(None, "候选分段缺少接收端确认或内容。", event)
+        name = item.get("name") or item.get("title")
+        if not name or item.get("rating") is None:
+            return _proof(None, "工具未提供候选名或评分。", event)
+        if d.get("item_id") != _id(item) or d["text"] != f"{name}，评分 {item['rating']}":
+            return _proof(False, "候选播报的实体、次序或评分与工具回执不一致。", event)
+    return _proof(True, "已核对按序实播的候选及评分。", *events)
+
+
 def _seafood_answer(name, fact, message):
     """Closed fixture grammar. Do not assign a general language score to unrecognized speech."""
     if not name or type(fact) is not bool:
@@ -205,12 +223,14 @@ class Criteria:
             if request.data["args"].get("item_id" if name == "content.details" else "poi_id") != item:
                 return _proof(False, "查询参数的对象与已绑定对象不同。", target, request)
             refs += [request, receipt]
-            spoken = [e for e in self.trace.by_kind["speech.segment"] if e.data.get("step_id") == at]
+            # One input can both cancel a route and ask about a restaurant.
+            # Keep other task replies out of this field's spoken answer.
+            spoken = [e for e in self.trace.by_kind["speech.segment"]
+                      if e.data.get("step_id") == at and e.data.get("scope") == complete.data.get("scope")]
             if not spoken or any(e.data.get("observation") != "sink_acknowledged_pcm" or e.order <= receipt.order
                                  or self.trace.origin.get(e.order) != user for e in spoken):
                 return _proof(None, "未取得本次查询后的播放端确认。", *refs, target, *spoken[:1])
             message = "".join(e.data.get("text", "") for e in spoken)
-            terms = fact if isinstance(fact, list) else [fact]
             if field == "seafood":
                 ok, reason = _seafood_answer(result.get("name"), fact, message)
                 return _proof(ok, reason, *refs, target, *spoken)
@@ -218,7 +238,13 @@ class Criteria:
                 good = re.fullmatch(re.escape(result["name"]) + r"[，,]\s*" + re.escape(str(fact))
                                     + r"\s*元/人[。！!]?", message)
                 return _proof(bool(good), f"对照 {result['name']} 的回执人均 {fact} 元与播报。", *refs, target, *spoken)
-            if not any(str(term) in message for term in terms):
+            if field == "synopsis" and result.get("title"):
+                if message != f"{result['title']}。{fact}":
+                    return _proof(False, "实播的片名与剧情未同时对应所指影片的查询回执。", *refs, target, *spoken)
+            elif field == "signature_dish" and result.get("name") and isinstance(fact, list):
+                if not fact or message != result["name"] + "，" + "、".join(fact):
+                    return _proof(False, "实播的店名和招牌菜与所指餐厅回执不同。", *refs, target, *spoken)
+            elif not any(str(term) in message for term in (fact if isinstance(fact, list) else [fact])):
                 return _proof(None, "已查到该对象的事实，缺少实际呈现该字段的播报证据。", *refs, target, *spoken[:1])
             refs += results[-1:] + spoken[:1]
         return _proof(True, f"来源条目与绑定一致，目标为 {item}。", *refs, target)
@@ -299,6 +325,10 @@ class Criteria:
             ds = [i.get("distance_m") for i in items]
             if not ds or not all(type(x) in (int, float) for x in ds):
                 return _proof(None, "候选缺少可排序的实际模拟距离。", e)
+            if self.trace.marker_fixture:
+                status, reason, events = _presented_candidates(self.shown(at), items)
+                if status != "passed":
+                    return status, reason, [e, *events]
             return _proof(ds == sorted(ds) and value.get("distance_from") == "west_lake",
                           f"已按西湖参考点核对候选距离 {ds} 米。", e)
         if spec.get("area") or "price_gt" in spec or "price_lte" in spec:
@@ -325,6 +355,19 @@ class Criteria:
                     return _proof(False, f"候选 {_id(item)} 超出本次评分、价格、特色或地理条件。", e)
             if spec.get("area", "").startswith("沿途") and value.get("distance_from") != "route":
                 return _proof(False, "候选未按本次活动行程查询。", e)
+            if self.trace.marker_fixture and ("price_gt" in spec or "price_lte" in spec):
+                request, receipt = self.confirmed_query(e, "restaurant.search", value)
+                if not receipt:
+                    return _proof(None, "缺少与餐厅列表匹配的实际筛选请求与回执。", e)
+                keys = {"rating_gte": "min_rating", "specialty": "local_specialty",
+                        "price_gt": "price_gt", "price_lte": "price_lte"}
+                args = request.data.get("args", {})
+                if any(args.get(name) != spec[key] for key, name in keys.items() if key in spec):
+                    return _proof(False, "查询没有使用当前明确要求的筛选条件。", request)
+                status, reason, events = _presented_candidates(self.shown(at), items)
+                if status != "passed":
+                    return status, reason, [request, receipt, *events]
+                return _proof(True, f"已核对查询约束和 {len(items)} 个候选的实播名称与评分。", request, receipt, *events)
             return _proof(True, f"已按实际返回字段核对 {len(items)} 个候选。", e)
         if spec.get("inputs"):
             ok = (type(value.get("battery_pct")) in (int, float) and bool(value.get("destination"))
@@ -386,7 +429,14 @@ class Criteria:
                     (i["price_per_person"] <= bound if key == "price_gt" else i["price_per_person"] > bound)]
         if not restored:
             return _proof(None, "未观察到此前被该价格限制排除的候选，无法核实撤销效果。", before, after, published[-1])
-        return _proof(True, f"只撤销 {key}，已重新展示 {'、'.join(restored)}。", before, user, after, published[-1])
+        spoken = self.shown(at)
+        heard = [e for e in spoken if e.data.get("item_id") in restored]
+        if not heard:
+            return _proof(None, "恢复的候选已经发布，缺少实播证据。", before, user, after, published[-1])
+        status, reason, refs = _presented_candidates(spoken, items)
+        if status != "passed":
+            return status, reason, [published[-1], *refs]
+        return _proof(True, f"只撤销 {key}，已重新播报 {'、'.join(restored)}。", before, user, after, published[-1], *heard)
 
     def commit(self, at, spec):
         scope = spec.get("thread")
