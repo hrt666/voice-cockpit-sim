@@ -5,6 +5,7 @@ from time import perf_counter_ns
 from uuid import uuid4
 
 from ..__main__ import compact
+from ..provenance import runtime, stage_identity
 from ..tasks import service as tasks
 from ..users.providers import Provider
 from ..users.runtime import run_pcm, run_user
@@ -81,6 +82,7 @@ def execute_audio(report, pcm, trace):
     config = report["config"]
     report["recording"]["input"] = config["user"]["recording"]
     result = run_pcm(config["assistant"], pcm, config["user"]["seat"], observe=trace.audio)["report"]
+    report["provenance"] = result["provenance"]
     report.update(engine_events=result["engine_events"], initial_state=result["initial_state"],
                   final_state=result["final_state"], commits=[{**c, "turn": 1} for c in result["commits"]])
     output = result["output_audio"]
@@ -196,6 +198,16 @@ def execute(config, pcm, batch_id, providers):
         missing(report, "runner.result", "运行器未返回完整证据，缺失的提交记录和评分均未知")
     trace.add("runner." + ("failed" if report["errors"] else "finished"), "runner", {})
     report["execution"]["duration_ms"] = trace.elapsed()
+    if "provenance" not in report:
+        stages = []
+        if not audio:
+            interactive = "interaction" in config["scenario"]["script"]
+            role = "interaction" if interactive else "journey"
+            dispatched = any(r["kind"] == "user.utterance" for r in trace.rows)
+            state = report["execution"]["status"] if dispatched else "not_started"
+            stages.append(stage_identity(role, config["assistant"]["id"], state))
+        report["provenance"] = {**runtime(), "stages": stages}
+    report["provenance"]["evaluator"] = report["task"]["source"]
     return report
 
 

@@ -5,6 +5,8 @@ from dataclasses import asdict
 
 from ..journey.tools import TOOL_ARGUMENTS, TurnTools
 from ..journey.world import World
+from ..provenance import runtime, stage_identity
+from .config import ROLES
 from .fixtures import CLIP_SHA
 from .pcm import FORMAT, MAX_SAMPLES, describe, encode
 from .protocol import run_stage
@@ -32,8 +34,13 @@ def run_audio(config, pcm, *, seat="driver", observe=None):
         engine.apply({"op": "speaker", "seat": seat})
     before = engine.inspect()["state"]
     events = []
+    stages = {role: stage_identity(role, config[role], "not_started") for role in ROLES[config["mode"]]}
 
     def record(kind, **data):
+        if kind == "model.resolved":
+            role = data["stage"]
+            metadata = {k: data[k] for k in ("requested_model", "resolved_model", "model_revision")}
+            stages[role] = stage_identity(role, config[role], "started", metadata)
         events.append({"order": len(events) + 1, "kind": kind, **data})
         if observe:
             observe(kind, **data)
@@ -55,14 +62,17 @@ def run_audio(config, pcm, *, seat="driver", observe=None):
                chunk=chunks, **describe(chunk))
 
     def stage(role, **start):
+        stages[role] = stage_identity(role, config[role], "started")
         if observe:
             observe("stage.started", stage=role, adapter=config[role])
         try:
             result = run_stage(role, config, start, tools.call, record, accept_chunk)
         except (ValueError, OSError):
+            stages[role]["state"] = "failed"
             if observe:
                 observe("stage.failed", stage=role, adapter=config[role])
             raise
+        stages[role]["state"] = "completed"
         if observe:
             observe("stage.finished", stage=role, adapter=config[role])
         return result
@@ -85,6 +95,7 @@ def run_audio(config, pcm, *, seat="driver", observe=None):
 
     after = engine.inspect()["state"]
     return {
+        "provenance": {**runtime(), "stages": list(stages.values())},
         "config": dict(config), "status": "error" if error is not None else "completed", "error": error,
         "timeline": events, "engine_events": engine.events, "commits": tools.commits,
         "initial_state": before, "final_state": after,

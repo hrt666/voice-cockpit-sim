@@ -110,6 +110,14 @@ def build_parser():
     verify.add_argument("log", type=Path, help="demo 或 run 写出的 JSONL 文件")
     subs.add_parser("tools", help="输出公开工具的 JSON 定义")
     serve = subs.add_parser("serve", help="启动仅在本机监听的中控预览")
+    regression = subs.add_parser("regression", help="配对运行交互剧本并执行离线回归门禁")
+    regression.add_argument("--seeds", default="7", help="逗号分隔的种子列表或闭区间，例如 0-19")
+    regression.add_argument("--cases", help="逗号分隔的预制剧本 ID，默认八个预制及撤销价格下限变体")
+    regression.add_argument("--assistants", default="outdoors,premature", help="一个或两个交互助手的标识")
+    regression.add_argument("--gate", choices=["controls", "all_pass"], default="controls")
+    regression.add_argument("--runs-dir", type=Path, default=Path("runs"), help="与实验台共用的归档目录")
+    regression.add_argument("--output", type=Path, help="保存批跑 ZIP，包含报告、配置和门禁结果")
+    regression.add_argument("--resume", help="按批跑 ID 重开归档并继续未完成的配对")
     serve.add_argument("--port", default=8765, type=int, help="本地端口，默认 8765")
     serve.add_argument("--user-config", type=Path, help="从本地配置注册模拟用户命令或 fixture")
     serve.add_argument("--runs-dir", type=Path, default=Path("runs"), help="实验报告与录音种子的本机目录")
@@ -120,6 +128,9 @@ def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        if args.command == "regression":
+            from .experiments.regression import run
+            return run(args)
         if args.command == "journey":
             from .journey.cli import run_cli
             return run_cli(args)

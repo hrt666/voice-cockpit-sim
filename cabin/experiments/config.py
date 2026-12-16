@@ -10,6 +10,7 @@ from ..audio.config import ASSISTANT_ID_ERROR, ASSISTANT_ID_PATTERN, ROLES, read
 from ..audio.fixtures import FIXTURES
 from ..audio.pcm import read_wav
 from ..interaction.assistant import PRESETS as INTERACTION_PRESETS
+from ..provenance import CREDENTIAL
 from ..tasks import service as tasks
 from ..tasks.variants import withdraw_budget
 from ..tasks.schema import ENDINGS, choice, integer, object_fields, string, validate
@@ -19,11 +20,6 @@ from ..users.spec import AUDIO_ASSISTANTS, AUDIO_DIR, MAX_WAV_BYTES, VERSION, us
 MAX_ARMS = 8
 DUPLICATE_ASSISTANT_ID = "同批助手的 id 必须唯一"
 FIXTURE = AUDIO_DIR / "set-temperature.wav"
-CREDENTIAL = re.compile(
-    r"\b(?:sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,}|"
-    r"Bearer\s+[A-Za-z0-9._~+/-]{8,}|(?:api[_-]?key|access[_-]?token)\s*[=:]\s*[^\s,;]+)"
-    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----", re.IGNORECASE)
-
 AUDIO_SCENE = {"id": "own_zone_20c", "title": "当前座位设为 20 °C", "kind": "audio", "script": None}
 
 

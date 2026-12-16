@@ -6,6 +6,7 @@ from contextlib import closing
 
 from ..engine import checked_text
 from ..journey.assistant import send
+from ..provenance import peer_identity
 from .config import load_object
 from .fixtures import FIXTURES
 from .pcm import MAX_CHUNK_BYTES, encode
@@ -48,14 +49,17 @@ def run_stage(role, config, start, call, record, output):
     sent_audio = False
     response = None
     with closing(peer):
-        for _ in range(512):
+        for index in range(512):
             try:
                 message = peer.send(response)
             except StopIteration as err:
                 raise ValueError(f"{role} 在终帧之前结束") from err
             response = None
             kind = message.get("type")
-            if role in ("llm", "a2a") and kind == "tool":
+            if kind == "model_info" and adapter == "stdio" and index == 0:
+                fields(message, "requested_model", "resolved_model", "model_revision")
+                record("model.resolved", stage=role, adapter=adapter, **peer_identity(message))
+            elif role in ("llm", "a2a") and kind == "tool":
                 fields(message, "name", "args")
                 name = checked_text(message["name"], "工具名称")
                 if not isinstance(message["args"], dict):
