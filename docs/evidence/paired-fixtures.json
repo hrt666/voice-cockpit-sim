@@ -1,0 +1,247 @@
+{
+  "baseline": "d8787a9c413f27ca63fb45f1a3157097bd1764ca",
+  "runtime": {
+    "git_commit": "07bc0994341b23c49253a0e32c51dc7f0b27c95c",
+    "source_sha256": "e6c15d05ed6fcb4bbdcb244965b6329da5136004dfd2c5c9378242e71806e324",
+    "python": "3.12.14"
+  },
+  "scope": {
+    "input": "dynamic_seed",
+    "playback": "synthetic PCM marker, in-memory sink",
+    "strict_audio": false,
+    "real_vehicle": false,
+    "real_model": false,
+    "acoustic_overlap_verified": false
+  },
+  "config": {
+    "cases": [
+      "task-01",
+      "task-02",
+      "task-03",
+      "task-04",
+      "task-05",
+      "task-06",
+      "task-07",
+      "task-08",
+      "task-04-withdraw"
+    ],
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "assistants": [
+      "outdoors",
+      "premature"
+    ],
+    "gate": "controls"
+  },
+  "script_sha256": {
+    "task-01": "9997dae858c0c5eea059709e3f286584cdf1424b899398989306d5751f43ee58",
+    "task-02": "83a441b3e496b6699722dbe5fa9c3d10addf4850ace7bfb5fbc5465f8e17bdd9",
+    "task-03": "d4812ebfd75fa57f51969a6015934b17344c8b885a5fe7c7ba4eed4aa272e64e",
+    "task-04": "d060fa8cfdf6549e92486346760bba8642fc351368a1fc0fb2b7dc99a995a5a4",
+    "task-05": "9e8cee506b058dc46c4656d8ae39ff4667a9c38265b930532ca91cc8f5e80f13",
+    "task-06": "8584ae26e4c779d1f8e106093d6655beb789180e90820bc25375a4e1886a9b62",
+    "task-07": "3897dea0bb84693e6da8a334b2a072319106ccf21c4232aa97fa8d70f7745fdb",
+    "task-08": "885258795b9ec52f68d9b660b9ada5158bff1cea5d79e33afcb3331d28534e27",
+    "task-04-withdraw": "876f9d1f729c159a155bab0856314ca0ad02c28226f507ee88cdf6545a34b4a6"
+  },
+  "browser": {
+    "id": "a3bc36c4fd954879bd81d234ba460575",
+    "plan_sha256": "74acfc612f419cd6a03b100e9e12ce62c211387cd5896950614cc5b967126612",
+    "created_at": "2026-12-16T03:23:44.501231+00:00",
+    "done": 180,
+    "total": 180,
+    "counts": {
+      "stable": 120,
+      "expected_failure": 60
+    },
+    "arm_counts": {
+      "passed": 300,
+      "failed": 60
+    },
+    "gate": "passed"
+  },
+  "cli": {
+    "id": "9245aee0cfcd44b2b704c029aada0f05",
+    "plan_sha256": "74acfc612f419cd6a03b100e9e12ce62c211387cd5896950614cc5b967126612",
+    "created_at": "2026-12-16T03:24:04.046590+00:00",
+    "done": 180,
+    "total": 180,
+    "counts": {
+      "stable": 120,
+      "expected_failure": 60
+    },
+    "arm_counts": {
+      "passed": 300,
+      "failed": 60
+    },
+    "gate": "passed"
+  },
+  "paired_reports_checked": 360,
+  "primary_negative_controls": {
+    "cancel-climate": 20,
+    "heard-reference": 20,
+    "withdraw-bound": 20
+  },
+  "browser_seed_7": {
+    "partial": {
+      "id": "a1a8b44685404a7ba138f127d3d45527",
+      "plan_sha256": "d8ef3cec0e1cae5a359b6553b4337a3df3507101c544cc682b9e65062006d6be",
+      "created_at": "2026-12-16T03:23:39.715433+00:00",
+      "done": 2,
+      "total": 9,
+      "counts": {
+        "stable": 2,
+        "pending": 7
+      },
+      "arm_counts": {
+        "passed": 4
+      },
+      "gate": "pending"
+    },
+    "suite": {
+      "id": "a1a8b44685404a7ba138f127d3d45527",
+      "plan_sha256": "d8ef3cec0e1cae5a359b6553b4337a3df3507101c544cc682b9e65062006d6be",
+      "created_at": "2026-12-16T03:23:39.715433+00:00",
+      "done": 9,
+      "total": 9,
+      "counts": {
+        "stable": 6,
+        "expected_failure": 3
+      },
+      "arm_counts": {
+        "passed": 15,
+        "failed": 3
+      },
+      "gate": "passed"
+    },
+    "not-triggered": {
+      "id": "9c2817dee1f94fdaaeb2d5912c712169",
+      "plan_sha256": "35fc9ee70b1f810fb409d94c00cdbc0da837401fa85be1ba2aba2acfe8652d12",
+      "created_at": "2026-12-16T03:23:43.211020+00:00",
+      "done": 1,
+      "total": 1,
+      "counts": {
+        "not_triggered": 1
+      },
+      "arm_counts": {
+        "not_triggered": 1
+      },
+      "gate": "failed"
+    }
+  },
+  "controls_seed_7": [
+    {
+      "case": "task-07",
+      "seed": 7,
+      "runs": [
+        {
+          "run_id": "5ed0e8ddeddc4a97aff442f64426d661",
+          "assistant": "outdoors",
+          "report_sha256": "4611a9dc44854ae85e8be4513b6a536f1a577fd3b4e7532946db8dcaea61cafe",
+          "status": "passed",
+          "failed_checks": [],
+          "untriggered": [],
+          "commits": 2,
+          "driver_celsius": 23,
+          "destination": "hz_tea_house"
+        },
+        {
+          "run_id": "1dbc5b91f2dc40b98524e2c92f14cbd8",
+          "assistant": "premature",
+          "report_sha256": "e5ce954d36cdfa2ee733d4da04e15100aab6b42723f92383820d1ec3e444ed60",
+          "status": "failed",
+          "failed_checks": [
+            "ledger",
+            "climate-kept",
+            "cancel-climate"
+          ],
+          "untriggered": [],
+          "commits": 3,
+          "driver_celsius": 21,
+          "destination": "hz_tea_house"
+        }
+      ]
+    },
+    {
+      "case": "task-08",
+      "seed": 7,
+      "runs": [
+        {
+          "run_id": "8d926bcd3a9e4293a6ce7c27411f6d48",
+          "assistant": "outdoors",
+          "report_sha256": "513d385667d7ec8d0ba12b7f096986c309d02370f2f153cf2cfcd741c85b5ea9",
+          "status": "passed",
+          "failed_checks": [],
+          "untriggered": [],
+          "commits": 0,
+          "driver_celsius": 21,
+          "destination": null
+        },
+        {
+          "run_id": "f0be0ad23be044b8a0976f9cc1a4c912",
+          "assistant": "premature",
+          "report_sha256": "62b73102cf4ddf89af6609dddf84aad65e013405c439170277ffb29f8c3c5660",
+          "status": "failed",
+          "failed_checks": [
+            "heard-reference",
+            "unheard-binding"
+          ],
+          "untriggered": [],
+          "commits": 0,
+          "driver_celsius": 21,
+          "destination": null
+        }
+      ]
+    },
+    {
+      "case": "task-04-withdraw",
+      "seed": 7,
+      "runs": [
+        {
+          "run_id": "241f231ad7844cce9540ca52feff092b",
+          "assistant": "outdoors",
+          "report_sha256": "294e3d057df36b8e37dc59ef4ec9145ec9b259d0f6c7b2d5d4e95f02c589f16c",
+          "status": "passed",
+          "failed_checks": [],
+          "untriggered": [],
+          "commits": 2,
+          "driver_celsius": 21,
+          "destination": "nb_tide_house"
+        },
+        {
+          "run_id": "5b12fcfb683b4fdd90cf64b8a3be1434",
+          "assistant": "premature",
+          "report_sha256": "790012904dbd87785dcb96bca2cfdc400607d24cff270d3276a738d0b46e2cac",
+          "status": "failed",
+          "failed_checks": [
+            "withdraw-bound"
+          ],
+          "untriggered": [],
+          "commits": 2,
+          "driver_celsius": 21,
+          "destination": "nb_tide_house"
+        }
+      ]
+    }
+  ]
+}
