@@ -107,6 +107,10 @@
         <label>规则乘员表达风格<input id="suite-style" maxlength="160"></label>
         <p class="hint">动态文本 · 内存接收端确认合成播报位置。风格只改变措辞。</p>
         <p id="suite-invalid" class="failed" role="alert"></p>
+        <div id="suite-changes" hidden>
+          <p role="status" class="review">配置已修改，仅对新批次生效。队列、继续和导出仍使用原配置。</p>
+          <button type="button" class="link" id="suite-revert">还原批次配置</button>
+        </div>
         <button class="primary" type="button" id="suite-run">新建并运行</button>
       </fieldset>
     </section>

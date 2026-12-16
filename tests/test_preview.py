@@ -86,6 +86,8 @@ class PreviewTests(unittest.TestCase):
         _, library = self.request("/api/tasks")
         examples = {s["id"]: s for s in library["examples"]}
         self.assertEqual(list(examples), ["weekend-open", "parked-wait", *[f"task-{n:02}" for n in range(1, 9)]])
+        self.assertEqual([s["id"] for s in library["variants"]], ["task-04-withdraw"])
+        self.assertEqual(self.request("/api/experiments/catalog")[1]["variants"], library["variants"])
         script = examples["weekend-open"]
         status, validation = self.request("/api/tasks/validate", script)
         self.assertEqual((status, validation["script"]), (200, script))

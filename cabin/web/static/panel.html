@@ -56,8 +56,23 @@
   <ul class="rows" id="events"><li class="quiet">等待事件</li></ul>
 </section>
 </div>
-<div class="panel-foot"><span>手动操作只影响当前模拟器。实验会从独立初态运行。</span>
-  <a href="/tasks#task-07" class="button primary">配置 TASK-07 部分任务取消 →</a>
+<div class="panel-foot">
+  <span>手动操作只影响当前模拟器。实验会从独立初态运行。</span>
+  <div class="actions">
+    <select id="launch-task" aria-label="选择预制剧本" disabled></select>
+    <a id="open-task" href="/tasks" class="button">打开剧本</a>
+    <a href="/experiments#suite" class="button primary">新建批量回归</a>
+  </div>
+</div>
+<div class="panel-history">
+  <section class="box" aria-labelledby="recent-suite-title">
+    <div class="head"><h2 id="recent-suite-title">最近批次</h2><a href="/experiments#suite">全部批次</a></div>
+    <div id="recent-suites" class="recent"></div>
+  </section>
+  <section class="box" aria-labelledby="recent-run-title">
+    <div class="head"><h2 id="recent-run-title">最近实验</h2><a href="/experiments">查看记录</a></div>
+    <div id="recent-runs" class="recent"></div>
+  </section>
 </div>
 </main>
 <script>
@@ -182,6 +197,46 @@ try {
   const previous = JSON.parse(sessionStorage.getItem('cabin.last-action'));
   if (previous && typeof previous.text === 'string') showMessage(previous.text,previous.error);
 } catch {}
+async function recentExperiments() {
+  const [catalog, suites, runs] = await Promise.all([
+    request('/api/tasks'), request('/api/experiments/suites'), request('/api/experiments/runs'),
+  ]);
+  const task = el('launch-task');
+  task.replaceChildren();
+  for (const script of [...catalog.examples, ...catalog.variants].filter(item => item.interaction))
+    task.add(new Option(script.interaction.case_id + ' · ' + script.title, script.id));
+  task.disabled = false;
+  task.value = 'task-07';
+  task.onchange = () => { el('open-task').href = '/tasks#' + task.value; };
+  task.onchange();
+  function row(id, url, title, info, status, tone = '') {
+    const link = document.createElement('a');
+    link.href = url;
+    for (const [text, cls] of [[title, ''], [info, 'quiet'], [status, tone]]) {
+      const value = document.createElement('span');
+      value.className = cls;
+      value.textContent = text;
+      link.append(value);
+    }
+    el(id).append(link);
+  }
+  el('recent-suites').replaceChildren();
+  el('recent-runs').replaceChildren();
+  for (const s of suites.suites.slice(0, 3))
+    row('recent-suites', '/experiments#suite=' + s.id, s.id.slice(0, 12), s.done + ' / ' + s.total + ' 组完成',
+      s.done < s.total ? '查看进度并继续' : '查看队列');
+  const verdicts = {passed:'通过', unfulfilled:'未达成', review:'待复核', unscored:'未评分'};
+  for (const r of runs.runs.slice(0, 3))
+    row('recent-runs', '/replay#run=' + r.run_id, r.scenario + ' · ' + r.assistant, r.run_id.slice(0, 12),
+      r.execution === 'failed' ? '执行失败' : verdicts[r.task] || r.task, r.task === 'passed' ? 'passed' : 'failed');
+  if (!suites.suites.length) el('recent-suites').textContent = '还没有批次。启动回归后可在这里继续未完成的队列。';
+  if (!runs.runs.length) el('recent-runs').textContent = '还没有归档实验。保存运行后可在这里打开回放。';
+}
+window.addEventListener('pageshow', () => {
+  recentExperiments().catch(() => {
+    for (const id of ['recent-suites', 'recent-runs']) el(id).textContent = '暂时无法读取实验归档。';
+  });
+});
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, 2000);
 </script>

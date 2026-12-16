@@ -30,6 +30,12 @@ const {initSuites, openSuite, leaveSuite} = (() => {
     return values;
   }
 
+  function visibleConfig(config) {
+    if (!config) return '';
+    const {cases, seeds, assistants, gate, user} = config;
+    return JSON.stringify([cases, seeds, assistants, gate, user.style]);
+  }
+
   function configureQueue() {
     const gate = el('suite-gate').value, locked = gate === 'controls';
     el('suite-a').disabled = el('suite-b').disabled = locked;
@@ -40,12 +46,15 @@ const {initSuites, openSuite, leaveSuite} = (() => {
     el('gate-hint').textContent = locked
       ? '基线须全部通过。B 须命中撤销下限、部分取消和未播指代三类指定失败，其余结果须通过。'
       : '任一失败、证据不足、未触发或回放不一致都会阻断门禁。可单独运行 A。';
-    const cases = checkboxes().filter(b => b.checked).map(b => b.value);
+    const selected = checkboxes().filter(b => b.checked).map(b => b.value);
+    // Preserve the order of a reopened CLI plan, which also determines A/B dispatch.
+    const saved = suite?.config.cases || [];
+    const cases = [...saved.filter(id => selected.includes(id)), ...selected.filter(id => !saved.includes(id))];
     el('suite-all').checked = cases.length === checkboxes().length;
     el('suite-all').indeterminate = cases.length > 0 && !el('suite-all').checked;
     const assistants = [el('suite-a').value, el('suite-b').value].filter(Boolean);
     const user = {version: catalog.users.version, mode: 'dynamic', channel: 'text', provider: 'rules',
-      preferences: catalog.users.default_preferences, style: el('suite-style').value};
+      preferences: suite?.config.user.preferences ?? catalog.users.default_preferences, style: el('suite-style').value};
     let config, error = '';
     try {
       if (!cases.length) throw Error('请至少选择一个剧本。');
@@ -55,6 +64,7 @@ const {initSuites, openSuite, leaveSuite} = (() => {
       config = {cases, seeds: seeds(el('suite-seeds').value), assistants, gate, user};
     } catch (err) { error = err.message; }
     el('suite-invalid').textContent = error;
+    el('suite-changes').hidden = !suite || visibleConfig(config) === visibleConfig(suite.config);
     el('suite-run').disabled = running || Boolean(error);
     el('suite-size').textContent = config ? cases.length * config.seeds.length * assistants.length + ' 次运行' : '请检查配置';
     if (!suite) preview(config);
@@ -118,7 +128,8 @@ const {initSuites, openSuite, leaveSuite} = (() => {
           jump.title = issue.label + ' · ' + issue.reason;
           actions.append(jump);
         }
-        const note = run.untriggered.length ? run.untriggered.join(', ') : issue?.id || run.errors[0]?.stage;
+        const note = run.untriggered.length ? run.untriggered.join(', ') :
+          (row.status === 'expected_failure' ? row.expected_failure : issue?.id || run.errors[0]?.stage);
         if (note) result.append(make('small', note));
       }
     }
@@ -347,6 +358,10 @@ const {initSuites, openSuite, leaveSuite} = (() => {
       configureQueue();
     };
     el('suite-setup').oninput = configureQueue;
+    el('suite-revert').onclick = () => {
+      copyConfig(suite.config);
+      el('suite-seeds').focus();
+    };
     el('suite-run').onclick = () => runQueue(true);
     el('suite-resume').onclick = () => runQueue(false);
     el('suite-pause').onclick = () => {

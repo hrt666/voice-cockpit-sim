@@ -37,6 +37,7 @@ def single(page, origin, folder):
     ui = page.locator
     page.goto(origin)
     expect(ui("#signal")).to_have_text("引擎在线")
+    expect(ui("#launch-task")).to_be_enabled()
     page.keyboard.press("Tab")
     expect(ui(".skip")).to_be_focused()
     assert ui(".skip").evaluate("el => getComputedStyle(el).outlineStyle") != "none"
@@ -143,6 +144,19 @@ def queue(page, origin, folder):
     assert partial["gate"] == "pending"
     page.reload()
     expect(ui("#suite-resume")).to_be_visible()
+    keyboard(page, "nav a[href='/']")
+    expect(ui("#recent-suites a").first).to_contain_text("继续")
+    expect(ui("#recent-runs a")).to_have_count(3)
+    keyboard(page, "#recent-suites a:first-child")
+    expect(ui("#suite-resume")).to_be_visible()
+    expect(ui("#suite-changes")).to_be_hidden()
+    ui("#suite-seeds").fill("8,9")
+    expect(ui("#suite-changes")).to_contain_text("仍使用原配置")
+    expect(ui("#suite-size")).to_contain_text("36 次运行")
+    keyboard(page, "#suite-revert")
+    expect(ui("#suite-seeds")).to_be_focused()
+    expect(ui("#suite-seeds")).to_have_value("7")
+    expect(ui("#suite-changes")).to_be_hidden()
     keyboard(page, "#suite-resume")
     expect(ui("#gate-status")).to_have_text("门禁通过", timeout=20000)
     expect(ui("#suite-progress-text")).to_have_text("9 / 9 组完成")
@@ -221,6 +235,26 @@ def missing_window(page, origin, folder):
     print("No-help TASK-08 never exercised its interruption window. Gate blocked.")
 
 
+def variant(page, origin, folder):
+    ui = page.locator
+    page.goto(origin)
+    expect(ui("#recent-suites a")).to_have_count(2)
+    capture(page, folder, "recent")
+    ui("#launch-task").select_option("task-04-withdraw")
+    keyboard(page, "#open-task")
+    expect(ui("#library")).to_have_value("variant/task-04-withdraw")
+    expect(ui("#variant-list button")).to_have_attribute("aria-pressed", "true")
+    expect(ui("#preset-choices button")).to_have_count(8)
+    widths(page)
+    keyboard(page, "#run")
+    expect(ui("#interaction-summary")).to_contain_text("任务通过")
+    expect(ui("#interaction-evidence")).to_contain_text("触发 3/3")
+    keyboard(page, "#interaction-replay")
+    expect(ui("#outcomes .result-status")).to_have_text("通过")
+    expect(ui("#outcomes [data-check-id=withdraw-bound]")).to_contain_text("nb_home")
+    print("Home launch picker, separate TASK-04 variant, confirmed restored candidate in replay")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chromium")
@@ -247,6 +281,7 @@ def main():
             single(page, origin, folder)
             queue(page, origin, folder)
             missing_window(page, origin, folder)
+            variant(page, origin, folder)
             assert not errors and not external, (errors, external)
             print("Chromium", browser.version, "320/390/768/885/1280/1440 px, no overflow, errors or external requests")
             browser.close()

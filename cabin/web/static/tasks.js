@@ -103,6 +103,7 @@ function readEvent(row) {
 let interactionDraft = null, interactionRetry = null;
 
 const fieldLabels = {
+  withdraw: '撤销的价格条件',
   activity: '观察窗口', along_route: '沿途', area: '区域', artist: '歌手', categories: '经停类别', category: '类别',
   celsius: '温度（℃）', change: '调整方向', city: '城市', company: '公司预设', different_from: '与此批次不同',
   effect: '观察到的效果', enabled: '开启', equals: '期望值', field: '查看字段', from: '从哪个意图取证',
@@ -135,7 +136,9 @@ function editParameters(parent, obj) {
       const section = make('div'); section.append(make('small', fieldLabels[key] || key));
       editParameters(section, value); group.append(section);
     } else {
-      field(group, fieldLabels[key] || key, obj, key, key === 'thread' ? interactionDraft.threads : null);
+      const choices = key === 'thread' ? interactionDraft.threads :
+        key === 'withdraw' ? {price_gt:'价格下限', price_lte:'价格上限'} : null;
+      field(group, fieldLabels[key] || key, obj, key, choices);
     }
   }
   parent.append(group);
@@ -298,13 +301,14 @@ function listEntry(key, script, label, groupId) {
   group.hidden = false;
   entries.set(key, script);
   if (groupId === 'preset-entries') return;
-  const section = el(groupId === 'journey-entries' ? 'journey-list' : 'personal-list');
+  const section = el(groupId === 'journey-entries' ? 'journey-list' :
+    groupId === 'variant-entries' ? 'variant-list' : 'personal-list');
   if (![...section.children].some(button => button.value === key)) {
     const button = make('button', script.title);
     button.type = 'button';
     button.value = key;
     button.onclick = () => openEntry(key);
-    if (section.id === 'personal-list') button.textContent = label;
+    if (section.id !== 'journey-list') button.textContent = label;
     section.append(button);
   }
 }
@@ -342,11 +346,11 @@ function selectEntry(key) {
   for (const button of el('script-library').querySelectorAll('section button'))
     button.setAttribute('aria-pressed', String(button.value === key));
   const script = entries.get(key);
-  const origin = key.startsWith('draft/') ? '未保存副本' : key.startsWith('example/') ?
+  const origin = key.startsWith('draft/') ? '未保存副本' : key.startsWith('variant/') ? '衍生挑战' : key.startsWith('example/') ?
     (script.interaction ? '预制剧本' : '开放旅程') : key.startsWith('import/') ? '已导入' : '我的剧本';
   el('selection-context').textContent = origin + ' / ' + (script.interaction?.case_id || script.id);
   filterLibrary();
-  el('save').textContent = key.startsWith('draft/') || (key.startsWith('example/') && entries.get(key).interaction)
+  el('save').textContent = key.startsWith('draft/') || key.startsWith('variant/') || (key.startsWith('example/') && entries.get(key).interaction)
     ? '保存为我的副本' : '保存到浏览器';
 }
 function show(key) {
@@ -519,6 +523,8 @@ async function init() {
       addPreset(key, script);
     } else listEntry(key, script, script.title, 'journey-entries');
   }
+  for (const script of catalog.variants)
+    listEntry('variant/' + script.id, script, script.interaction.case_id + ' · ' + script.title, 'variant-entries');
   let unavailable = 0;
   try {
     for (const key of Object.keys(localStorage).filter(k => k.startsWith(savedPrefix))) {
@@ -528,8 +534,8 @@ async function init() {
       } catch { unavailable++; }
     }
   } catch { unavailable++; }
-  const initial = 'example/' + location.hash.slice(1);
-  show(entries.has(initial) ? initial : entries.keys().next().value); el('workspace').disabled = false;
+  const initial = ['example/', 'variant/'].map(prefix => prefix + location.hash.slice(1)).find(key => entries.has(key));
+  show(initial || entries.keys().next().value); el('workspace').disabled = false;
   if (unavailable) status('示例已载入。部分本地草稿无法读取，可导入 JSON。', true);
 }
 el('library').onchange = e => openEntry(e.target.value);
@@ -538,7 +544,7 @@ el('library-filter').oninput = filterLibrary;
 function editPreset(event) {
   if (!interactionDraft) return;
   const label = '未保存 · ' + interactionDraft.case_id + ' · ' + (el('title').value.trim() || '未命名');
-  if (active.startsWith('example/')) {
+  if (active.startsWith('example/') || active.startsWith('variant/')) {
     const key = 'draft/' + crypto.randomUUID();
     listEntry(key, current(), label, 'personal-entries');
     selectEntry(key);
