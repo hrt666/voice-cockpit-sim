@@ -150,7 +150,7 @@ function configure() {
   el('text-mode').disabled = interaction;
   el('provider').disabled = interaction;
   el('persona').disabled = interaction;
-  el('style').disabled = interaction;
+  el('style').disabled = false;
   const human = !audio && el('text-mode').value === 'human';
   el('dynamic-input').hidden = human;
   el('human-input').hidden = !human;
@@ -269,8 +269,8 @@ async function initialize() {
   catalog = await request('catalog');
   assistantIdPattern = new RegExp('^(?:' + catalog.assistant_ids.pattern + ')$');
   addScene('audio', '固定 WAV · ' + catalog.audio_scene.title, {kind: 'audio', id: catalog.audio_scene.id});
-  for (const script of catalog.tasks)
-    addScene('task/' + script.id, '任务剧本 · ' + script.title, {kind: 'task', script});
+  for (const script of [...catalog.tasks, ...catalog.variants])
+    addScene('task/' + script.id, (script.interaction?.case_id || '任务剧本') + ' · ' + script.title, {kind: 'task', script});
   for (const key of Object.keys(localStorage).filter(key => key.startsWith('cabin.task.v1/'))) {
     try {
       const script = JSON.parse(localStorage.getItem(key));

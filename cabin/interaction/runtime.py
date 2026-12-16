@@ -3,6 +3,8 @@
 from copy import deepcopy
 
 from ..tasks.world import TaskWorld
+from ..journey.dialogue import Move
+from ..users.passengers import style_text
 from .assistant import Assistant, PRESETS, public_actions
 from .scheduler import Clock, Journal, Tasks
 from .speech import Output
@@ -78,7 +80,10 @@ class Session:
         self.probe_due = False
         if len(self.spoken) >= self.script["max_turns"]:
             return
-        eligible = [g for g in self.goals if self.ready(g)]
+        # Keep the unreleased part of the goal graph on the host. The passenger
+        # reconstructs its own previous choices from observed reference orders.
+        eligible = [g for g in self.goals if g["id"] not in self.spoken
+                    and all(parent in self.spoken for parent in g["after"]) and self.ready(g)]
         seed = self.script["environment"]["seed"]
         move = choose_utterance(eligible, self.passenger_timeline, now_ms=self.clock.now, seed=seed)
         if not move:
@@ -95,6 +100,8 @@ class Session:
                     self.clock.later(due - self.clock.now, self.probe, input_event=True)
                 return
         self.journal.turn += 1
+        if self.journal.turn > 1 and move["addressee"] == "assistant":
+            move["text"] = style_text(self.user.get("style", ""), Move(move["text"], "speak")).text
         playing = self.speech.snapshot()
         fields = {k: deepcopy(move[k]) for k in ("step_id", "option_index", "text", "addressee", "trigger_order",
                                                   "reference_orders")}

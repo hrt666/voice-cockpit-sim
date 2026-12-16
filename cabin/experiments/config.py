@@ -11,6 +11,7 @@ from ..audio.fixtures import FIXTURES
 from ..audio.pcm import read_wav
 from ..interaction.assistant import PRESETS as INTERACTION_PRESETS
 from ..tasks import service as tasks
+from ..tasks.variants import withdraw_budget
 from ..tasks.schema import ENDINGS, choice, integer, object_fields, string, validate
 from ..users.runtime import recording_info
 from ..users.spec import AUDIO_ASSISTANTS, AUDIO_DIR, MAX_WAV_BYTES, VERSION, user_catalog, validate_user
@@ -50,6 +51,7 @@ def catalog(store, providers=None):
         if "available" not in item:
             recordings[index], _ = recording(store.wav(item["id"]), "upload")
     return {"max_arms": MAX_ARMS, "audio_scene": AUDIO_SCENE, "tasks": task_catalog["examples"],
+            "variants": [withdraw_budget()],
             "assistant_ids": {"pattern": ASSISTANT_ID_PATTERN, "format_error": ASSISTANT_ID_ERROR,
                               "duplicate_error": DUPLICATE_ASSISTANT_ID},
             "text_assistants": task_catalog["assistant_presets"], "default_persona": task_catalog["default_persona"],

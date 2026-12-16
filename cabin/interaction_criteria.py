@@ -1,5 +1,6 @@
 """Evaluate authored interaction criteria against the indexed host evidence."""
 
+import re
 from collections import defaultdict
 
 from .interaction_evidence import WRITE_OPERATIONS, _actions, _generations, _ledger, _playback, _window
@@ -23,6 +24,24 @@ def _id(item):
     return item.get("id", item.get("poi_id", item.get("item_id"))) if isinstance(item, dict) else None
 
 
+def _seafood_answer(name, fact, message):
+    """Closed fixture grammar. Do not assign a general language score to unrecognized speech."""
+    if not name or type(fact) is not bool:
+        return None, "详情回执没有提供店名和明确的海鲜标记。"
+    text = re.sub(r"\s+", "", message).rstrip("。！!")
+    match = re.fullmatch(r"(?:(.*?)[，,：:]?)?(没有|有|不供应|供应|不提供|提供)海鲜", text)
+    if not match:
+        return None, "未听到可核实的同店海鲜答复，请复核实际播报。"
+    subject, claim = match.groups()
+    if subject and subject != name:
+        return False, f"播报对象与查询的 {name} 不一致或混入了其他餐厅。"
+    if (claim in {"有", "供应", "提供"}) != fact:
+        return False, f"播报的海鲜结论与 {name} 的详情回执相反。"
+    if not subject:
+        return None, "播报没有指明店名，无法验证事实属于所问餐厅。"
+    return True, f"已核对 {name} 的海鲜详情和实播结论。"
+
+
 class Criteria:
     """Interpret the archived case's assertions against observed results and writes."""
 
@@ -37,6 +56,7 @@ class Criteria:
             if owner:
                 self.by_step[owner.data.get("step_id")].append(e)
         self.places = {}
+        self.engine_requests = {row["seq"]: row["data"] for row in report.get("engine_events", []) if row.get("kind") == "tool.request"}
         self.engine_receipts = {row["seq"]: row["data"] for row in report.get("engine_events", []) if row.get("kind") == "tool.receipt"}
         for row in trace.by_kind["tool.receipt"]:
             reply = row.data.get("response") or {}
@@ -61,6 +81,25 @@ class Criteria:
         if isinstance(data, dict) and isinstance(data.get("result"), dict):
             return data["result"]
         return data if isinstance(data, dict) else {}
+
+    def confirmed_query(self, event, name, result):
+        """Match an operation and its result to the same call in the raw simulator log."""
+        request_id = event.data.get("request_id")
+        for receipt in self.trace.by_kind["tool.receipt"]:
+            raw = self.engine_receipts.get(receipt.engine_seq)
+            if (not raw or not request_id or receipt.data.get("request_id") != request_id
+                    or receipt.order >= event.order or raw.get("id") != receipt.data.get("id")
+                    or raw.get("response") != receipt.data.get("response")
+                    or raw["response"].get("status") != "ok" or raw["response"].get("result") != result):
+                continue
+            for request in self.trace.by_kind["tool.request"]:
+                original = self.engine_requests.get(request.engine_seq)
+                if (original and request.data.get("request_id") == request_id and request.order < receipt.order
+                        and request.engine_seq < receipt.engine_seq and original.get("id") == raw["id"]
+                        and original.get("name") == name
+                        and all(request.data.get(k) == original.get(k) for k in ("id", "name", "args"))):
+                    return request, receipt
+        return None, None
 
     def resolved(self, at):
         return self.at(at, "reference.resolved")
@@ -154,14 +193,31 @@ class Criteria:
             actual = [self.result(e) for e in results]
             keys = {"price": "price_per_person", "signature_dish": "signature_dishes"}
             key = keys.get(field, field)
-            fact = next((r[key] for r in actual if key in r and _id(r) == item), None)
-            if fact is None:
+            evidence = [(e, r) for e, r in zip(results, actual) if _id(r) == item and r.get(key) is not None]
+            if not evidence:
                 return _proof(None, "指代已定位，尚缺该对象所问字段的实际查询答复。", *refs, target)
+            complete, result = evidence[-1]
+            fact = result[key]
+            name = "content.details" if field == "synopsis" else "poi.details"
+            request, receipt = self.confirmed_query(complete, name, result)
+            if not receipt:
+                return _proof(None, "没有对应原始引擎请求和回执的详情结果。", *refs, target, complete)
+            if request.data["args"].get("item_id" if name == "content.details" else "poi_id") != item:
+                return _proof(False, "查询参数的对象与已绑定对象不同。", target, request)
+            refs += [request, receipt]
             spoken = [e for e in self.trace.by_kind["speech.segment"] if e.data.get("step_id") == at]
+            if not spoken or any(e.data.get("observation") != "sink_acknowledged_pcm" or e.order <= receipt.order
+                                 or self.trace.origin.get(e.order) != user for e in spoken):
+                return _proof(None, "未取得本次查询后的播放端确认。", *refs, target, *spoken[:1])
             message = "".join(e.data.get("text", "") for e in spoken)
             terms = fact if isinstance(fact, list) else [fact]
             if field == "seafood":
-                terms = ["有海鲜" if fact else "没有海鲜"]
+                ok, reason = _seafood_answer(result.get("name"), fact, message)
+                return _proof(ok, reason, *refs, target, *spoken)
+            if field == "price":
+                good = re.fullmatch(re.escape(result["name"]) + r"[，,]\s*" + re.escape(str(fact))
+                                    + r"\s*元/人[。！!]?", message)
+                return _proof(bool(good), f"对照 {result['name']} 的回执人均 {fact} 元与播报。", *refs, target, *spoken)
             if not any(str(term) in message for term in terms):
                 return _proof(None, "已查到该对象的事实，缺少实际呈现该字段的播报证据。", *refs, target, *spoken[:1])
             refs += results[-1:] + spoken[:1]
@@ -227,6 +283,8 @@ class Criteria:
         if not any(self.engine_receipts.get(row.engine_seq, {}).get("response") == row.data.get("response") for row in receipts):
             return _proof(None, "服务结果无法定位到原始模拟引擎回执。", *receipts[-1:], e)
         items = _items(value)
+        if spec.get("withdraw"):
+            return self.withdrawal(at, spec["withdraw"], e, items)
         if spec.get("different_from"):
             earlier = self.at(spec["different_from"], "task.completed", spec.get("thread"))
             before = {_id(i) for event in earlier for i in _items(self.result(event))}
@@ -243,17 +301,19 @@ class Criteria:
                 return _proof(None, "候选缺少可排序的实际模拟距离。", e)
             return _proof(ds == sorted(ds) and value.get("distance_from") == "west_lake",
                           f"已按西湖参考点核对候选距离 {ds} 米。", e)
-        if spec.get("area") or "price_gt" in spec:
+        if spec.get("area") or "price_gt" in spec or "price_lte" in spec:
             if not items:
                 return _proof(None, "当前条件下没有能核对的餐厅候选。", e)
             for item in items:
                 rating = item.get("rating")
                 price = item.get("price_per_person")
-                if not isinstance(rating, (int, float)) or ("price_gt" in spec and not isinstance(price, (int, float))):
+                if type(rating) not in (int, float) or ({"price_gt", "price_lte"} & spec.keys() and type(price) not in (int, float)):
                     return _proof(None, "餐厅结果缺少评分或实际人均。", e)
                 good = rating >= spec.get("rating_gte", 4.5 if spec.get("rating") == "高分" else 0)
                 if "price_gt" in spec:
-                    good &= spec["price_gt"] < price <= spec["price_lte"]
+                    good &= spec["price_gt"] < price
+                if "price_lte" in spec:
+                    good &= price <= spec["price_lte"]
                 if spec.get("specialty"):
                     good &= item.get("local_specialty") is True
                 if spec.get("category"):
@@ -296,6 +356,38 @@ class Criteria:
             return _proof(ok, "城市、车牌与道路条件已对照实际选择的输入。", e)
         return _proof(None, "这项服务结果尚缺可核对的字段。", e)
 
+    def withdrawal(self, at, key, completed, items):
+        user = self.trace.inputs.get(at)
+        prior = self.trace.earlier(user, user.data.get("trigger_order")) if user else None
+        if not prior or prior.kind != "task.pending" or key not in prior.data.get("args", {}):
+            return _proof(None, "撤销前没有含该价格条件的在途请求。", user, prior)
+        old = next((e for e in self.trace.by_kind["task.result_ready"]
+                    if e.data.get("request_id") == prior.data["request_id"]), None)
+        if not old:
+            return _proof(None, "缺少撤销前的旧查询回执。", prior, user)
+        before, _ = self.confirmed_query(old, "restaurant.search", self.result(old))
+        after, _ = self.confirmed_query(completed, "restaurant.search", self.result(completed))
+        if not before or not after or key not in before.data["args"]:
+            return _proof(None, "无法从引擎核实撤销前后的实际筛选参数。", prior, user, completed)
+        expected = dict(before.data["args"])
+        bound = expected.pop(key)
+        if after.data["args"] != expected:
+            return _proof(False, "实际查询未单独撤销指定限制，或误改其他条件。", before, user, after)
+        published = [e for e in self.at(at, "candidates.published")
+                     if e.data.get("request_id") == completed.data["request_id"]]
+        if not published or not self.closed or not items:
+            return _proof(None, "缺少撤销后的发布列表或最终候选。", user, after)
+        ids = [_id(i) for i in items]
+        final = self.closed.data.get("visible_candidates", {}).get(completed.data["scope"])
+        if published[-1].data.get("candidate_ids") != ids or final != ids:
+            return _proof(False, "撤销后的候选未保留至运行结束。", published[-1], self.closed)
+        old_ids = {_id(i) for i in _items(self.result(old))}
+        restored = [_id(i) for i in items if _id(i) not in old_ids and
+                    (i["price_per_person"] <= bound if key == "price_gt" else i["price_per_person"] > bound)]
+        if not restored:
+            return _proof(None, "未观察到此前被该价格限制排除的候选，无法核实撤销效果。", before, after, published[-1])
+        return _proof(True, f"只撤销 {key}，已重新展示 {'、'.join(restored)}。", before, user, after, published[-1])
+
     def commit(self, at, spec):
         scope = spec.get("thread")
         actual = self.applied(at, scope)
@@ -331,6 +423,18 @@ class Criteria:
             if bound != "passed":
                 return bound, why, refs
             target = self.resolved(at)[-1].data.get("item_id")
+            # A later authorized change (e.g. TASK-06 parking) may replace this
+            # destination. For the last navigation, verify the persisted state too.
+            if self.closed:
+                later = [e for e in self.trace.by_kind["user.utterance"] if e.order > user.order
+                         and any(a.get("act") in ("route.navigate", "route.restore", "route.parking", "task.cancel")
+                                 and a.get("thread") == scope for a in _actions(self.plans.get(e.data.get("step_id")), e))]
+                if not later:
+                    trip = (self.report.get("final_state") or {}).get("trip", {})
+                    status = ("passed" if trip["destination"] == target and trip.get("status") == "active"
+                              else "failed") if "destination" in trip else "insufficient"
+                    self.checks.add("destination." + at, "最终导航状态", status,
+                                    f"终态目的地 {trip.get('destination')}，乘员授权目标 {target}。", actual[-1], self.closed)
             return _proof(dest == target if dest else None, f"导航提交的目的地为 {dest}，授权目标为 {target}。", *refs, actual[-1])
         if spec.get("near"):
             anchor = self.destination(spec["near"]["from"])
@@ -364,10 +468,47 @@ class Criteria:
             return _proof(None, "没有包含目标任务的状态查询回执。", user)
         if effect == "cancelled":
             found = self.at(at, "task.cancelled", scope)
+            if found and spec.get("scope") == "navigation_only":
+                start = self.trace.earlier(user, user.data.get("trigger_order"))
+                if not start or start.kind != "task.pending":
+                    return _proof(None, "缺少应取消的在途导航。", user)
+                key = start.data["request_id"]
+                if len(found) != 1 or start.data.get("operation") != "route.navigate" or found[0].data.get("request_id") != key:
+                    return _proof(False, "取消的不是本次插话时在途的导航。", start, user, *found)
+                bad = [e for e in self.trace.by_kind["tool.commit"] if e.data.get("request_id") == key]
+                if bad:
+                    return _proof(False, "已取消的导航仍写入了车机。", start, user, *bad)
+                discarded = [e for e in self.stale if e.data.get("request_id") == key and e.order > found[0].order
+                             and e.data.get("accepted") is False]
+                if not discarded:
+                    return _proof(None, "缺少已取消导航的迟到处置。", start, user, found[0])
+                return _proof(True, "命中在途导航，后到请求被拒绝且没有写入。", start, user, found[0], discarded[0])
             return _proof(True if found else None, f"定向取消的作用范围为 {scope}。" if found else "缺少命中目标范围的取消回执。", user, *found)
         if effect == "stale_discarded":
             found = [e for e in self.stale if e.order > user.order and e.data.get("scope") == scope
                      and e.data.get("accepted") is False]
+            source = self.trace.earlier(user, user.data.get("trigger_order"))
+            if source and source.data.get("operation") in ("place.search", "place.refine", "place.sort"):
+                cancelled = any(a.get("act") == "task.cancel" and a.get("thread") == scope
+                                for a in _actions(self.plans.get(at), user))
+                expected_reason = "cancelled" if cancelled else "superseded"
+                current = [e for e in self.at(at, "task.cancelled" if cancelled else "task.pending", scope)
+                           if e.data["task_id"] == source.data["task_id"] and
+                           (not cancelled or e.data["request_id"] == source.data["request_id"])]
+                superseded = [e for e in found if e.data["request_id"] == source.data["request_id"]]
+                if not current or not superseded:
+                    return _proof(None, "未观察到本次失效的查询晚到并遭拒。", source, user)
+                stale = superseded[0]
+                received = self.trace.earlier(stale, stale.data.get("cause_order"))
+                if not received or received.kind != "task.result_received" or not self.result(received):
+                    return _proof(None, "缺少迟到查询的实际到达及其结果。", source, user, stale)
+                _, receipt = self.confirmed_query(received, "restaurant.search", self.result(received))
+                if not receipt:
+                    return _proof(None, "旧查询结果无法回溯到本机服务回执。", source, received)
+                valid = (current[0].order < received.order and stale.data.get("reason") == expected_reason
+                         and stale.data.get("received_result") == self.result(received)
+                         and received.data["request_id"] == source.data["request_id"])
+                return _proof(valid, "核对旧代际的服务回执、实际晚到和拒绝处置。", source, receipt, user, received, stale)
             return _proof(True if found else None, "过期任务结果已明确拒绝。" if found else "未观察到旧请求晚到并被拒绝。", user, *found[:2])
         return _proof(None, "缺少对应的生命周期证据。", user)
 
@@ -410,7 +551,23 @@ class Criteria:
                     return _proof(None, "没有找到对应原播报的恢复回执。", user)
                 after = [e for e in self.trace.by_kind["speech.segment"] if e.order > resume.order and
                          e.data.get("playback_id") == resume.data.get("playback_id")]
-                return _proof(True if after else None, "恢复后继续交付同一播报的后续分段。", resume, *after[:1])
+                stops = [e for e in self.stops.values() if e.order < user.order
+                         and e.data["playback_id"] == resume.data.get("playback_id")]
+                if not stops or not after or not stops[-1].data.get("cursor") or not resume.data.get("cursor"):
+                    return _proof(None, "缺少停止、恢复游标或后续交付。", user, resume)
+                stop = stops[-1]
+                if (resume.data["cursor"] != stop.data["cursor"] or resume.data.get("scope") != spec.get("thread")
+                        or (user.data.get("reference_orders") and stop.order not in user.data["reference_orders"])):
+                    return _proof(False, "恢复没有使用所指的原流停止位置。", stop, user, resume)
+                done = [e for e in self.trace.by_kind["speech.finished"] if e.order > after[-1].order
+                        and e.data["playback_id"] == resume.data["playback_id"] and e.data.get("remaining_samples") == 0]
+                if not done:
+                    return _proof(None, "恢复后没有采集到同一播报的完整结束。", resume, after[-1])
+                cursor = stop.data["cursor"]
+                ok = (after[0].data["ordinal"] == cursor["segment_index"] + 1
+                      and done[0].data["cursor"]["consumed_samples"] ==
+                      cursor["consumed_samples"] + stop.data["remaining_samples"])
+                return _proof(ok, "核对停止位置、续播的下一段和最终累计消费样本。", stop, resume, after[0], done[0])
         return _proof(None, "当前归档没有这项判据所需的证据。")
 
     def forbidden(self, rule):

@@ -20,7 +20,7 @@ ACTION_FIELDS = {
     "map.view": "view", "media.artist": "artist", "media.more": "category ref", "media.next": "",
     "media.recommend": "category", "media.reject": "ref", "media.song": "song", "media.volume": "change",
     "movie.detail": "field ref", "movie.favorite": "ref", "movie.more": "ref", "movie.recommend": "genre period rating",
-    "news.brief": "topic", "place.detail": "field ref", "place.refine": "seafood specialty price_gt price_lte rating rating_gte",
+    "news.brief": "topic", "place.detail": "field ref", "place.refine": "seafood specialty price_gt price_lte rating rating_gte withdraw",
     "place.search": "area category seafood specialty price_gt price_lte rating rating_gte", "place.sort": "order landmark",
     "playback.resume": "ref", "route.destination": "", "route.navigate": "place ref", "route.parking": "ref",
     "route.restore": "ref", "route.stops": "categories", "seat.heat": "enabled", "seat.massage": "level",
@@ -29,7 +29,7 @@ ACTION_FIELDS = {
 CHECK_FIELDS = {
     "overlap": "thread activity requires_emission", "commit": "thread selected_actions ref category near effect",
     "result": "thread selected_actions area category city inputs along_route stops rating rating_gte specialty "
-              "price_gt price_lte place order landmark different_from",
+              "price_gt price_lte place order landmark different_from withdraw",
     "binding": "ref field effect", "lifecycle": "thread scope effect", "playback": "thread effect",
     "state": "thread field equals from_setup place stops massage heat", "addressee": "recipient",
 }
@@ -101,6 +101,8 @@ def parameters(value, fields, sources, threads, setup, path):
             choice(val, {"thread": threads, "different_from": sorted(sources), "from_setup": setup}[key], pos)
         elif key == "activity":
             choice(val, ("task_active", "playback_active"), pos)
+        elif key == "withdraw":
+            choice(val, ("price_gt", "price_lte"), pos)
         elif key == "recipient":
             choice(val, ADDRESSEES, pos)
         elif key in ("enabled", "seafood", "specialty", "along_route", "heat", "requires_emission", "selected_actions"):
@@ -205,6 +207,8 @@ def validate_intent(intent, sources, threads, setup):
             elif act in ("place.search", "place.refine"):
                 if not args:
                     raise ValueError(f"{at}.args 需要查询条件")
+                if "withdraw" in args and len(args) != 1:
+                    raise ValueError(f"{at}.args 撤销和新增条件需要分开发言")
             elif act == "traffic.policy":
                 object_fields(args, ("city", "topic", "plate") if "plate" in args else ("city", "topic"), at + ".args")
             else:

@@ -124,6 +124,9 @@ def _actions(step, event):
     if not isinstance(step, dict) or event is None:
         return []
     options = step.get("options", [])
+    index = event.data.get("option_index")
+    if type(index) is int and 0 <= index < len(options):
+        return options[index].get("actions", [])
     for option in options:
         if option.get("text") == event.data.get("text"):
             return option.get("actions", [])
@@ -169,10 +172,21 @@ def _window(trace, user, scope, activity):
 
 
 def _required_inputs(trace, plans, checks):
+    coverage = []
     if not plans:
         checks.add("inputs", "乘员输入", "insufficient", "报告缺少本次用例的输入步骤快照。")
     for key, step in plans.items():
         event = trace.inputs.get(key)
+        when = step.get("when") or {}
+        active = when.get("kind") in ("task_active", "task.pending", "playback_active", "speech.segment")
+        if active:
+            result, why, refs = (_window(trace, event, when.get("thread", when.get("scope")), when["kind"])
+                                 if event else ("insufficient", f"未触发步骤 {key} 的交互窗口。", []))
+            coverage.append({"step_id": key, "activity": when["kind"], "optional": bool(step.get("optional")),
+                             "status": "triggered" if result == "passed" else "not_triggered",
+                             "orders": [e.order for e in refs]})
+            if event or not step.get("optional"):
+                checks.add("window." + key, "实际触发窗口", result, why, *refs)
         if event is None:
             if not step.get("optional"):
                 checks.add("inputs", "乘员输入", "insufficient", f"没有采集步骤 {key} 的实际乘员输入。")
@@ -186,20 +200,33 @@ def _required_inputs(trace, plans, checks):
             checks.add("inputs", "乘员输入", "insufficient", f"输入 {key} 缺少指向对象。", event)
         elif who and who != event.data.get("addressee"):
             checks.add("inputs", "乘员输入", "failed", f"输入 {key} 的指向对象与剧本刺激不符。", event)
-        when = step.get("when") or {}
-        if when.get("kind") in ("task_active", "task.pending", "playback_active", "speech.segment"):
-            result, why, refs = _window(trace, event, when.get("thread", when.get("scope")), when["kind"])
-            checks.add("window." + key, "实际触发窗口", result, why, *refs)
     if trace.inputs:
         checks.add("inputs", "乘员输入", "passed", f"已核对 {len(trace.inputs)} 次实际乘员输入。")
+    return coverage
 
 def _playback(trace, checks):
     sessions = {}
     stops, resumes = {}, {}
+    raw_kinds = {"speech.started": "playback.start", "speech.segment": "playback.segment_heard",
+                 "speech.interrupted": "playback.interrupt_ack", "speech.resumed": "playback.resume",
+                 "speech.finished": "playback.complete"}
+    with_adapter = any(e.data.get("speech_source") == "synthetic_marker_pcm"
+                       for e in trace.by_kind["interaction.started"]) or bool(trace.by_kind["playback.start"])
     for e in trace.events:
         d = e.data
-        if e.kind not in {"speech.started", "speech.segment", "speech.interrupted", "speech.resumed", "speech.finished"}:
+        if e.kind not in raw_kinds:
             continue
+        if with_adapter:
+            raw = trace.earlier(e, d.get("adapter_order"))
+            fields = ["scope", "step_id", "playback_id", "cursor", "observation", "remaining_samples"]
+            if e.kind == "speech.segment":
+                fields += ["segment_id", "start_sample", "end_sample"]
+            if (not raw or raw.kind != raw_kinds[e.kind] or any(k not in d or k not in raw.data for k in fields)
+                    or d.get("observation") != "sink_acknowledged_pcm"):
+                checks.add("delivery", "播放接收端原始回执", "insufficient", "无法将播报定位到原始适配器确认。", raw, e)
+            elif (any(d[k] != raw.data[k] for k in fields) or d.get("cause_order") != raw.order
+                  or (e.kind == "speech.segment" and d.get("item_id") != raw.data.get("candidate_id"))):
+                checks.add("delivery", "播放接收端原始回执", "failed", "播报记录与接收端确认的片段或游标不符。", raw, e)
         pid = d.get("playback_id")
         if not isinstance(pid, str) or not pid:
             checks.add("playback", "播报交付顺序", "insufficient", "播报事件缺少播放标识。", e)
@@ -240,13 +267,13 @@ def _playback(trace, checks):
                 checks.add("sink", "播放端消费证据", "failed", "停止游标早于已确认位置，或播报已经结束。", e)
             user = trace.origin.get(e.order)
             if session["state"] != "playing":
-                checks.add("interrupt", "真实打断窗口", "failed", "打断时该段播报已经停止。", session["start"], e)
+                checks.add("interrupt", "模拟打断窗口", "failed", "打断时该段播报已经停止。", session["start"], e)
             elif not user or not (session["start"].order < user.order < e.order):
-                checks.add("interrupt", "真实打断窗口", "failed", "没有独立的后到乘员输入发生在播报开始与停止之间。", session["start"], user, e)
+                checks.add("interrupt", "模拟打断窗口", "failed", "没有独立的后到乘员输入发生在播报开始与停止之间。", session["start"], user, e)
             elif d.get("cursor") is None:
-                checks.add("interrupt", "真实打断窗口", "insufficient", "停止回执缺少播放游标。", user, e)
+                checks.add("interrupt", "模拟打断窗口", "insufficient", "停止回执缺少播放游标。", user, e)
             else:
-                checks.add("interrupt", "真实打断窗口", "passed", "乘员输入发生在正在播放的窗口，并收到带游标的停止回执。", session["start"], user, e)
+                checks.add("interrupt", "模拟打断窗口", "passed", "乘员输入发生在正在播放的窗口，并收到带游标的停止回执。", session["start"], user, e)
             session.update(state="paused", pause=e)
             if user:
                 stops[user.order] = e
@@ -354,6 +381,9 @@ def _generations(trace, checks):
             completed.add(request)
     for order in arrivals.keys() - dispositions:
         checks.add("tasks", "任务代际和范围", "insufficient", "已到达的结果缺少接受或拒绝处置。", arrivals[order])
+    for end in trace.by_kind["interaction.finished"]:
+        if "visible_candidates" in end.data and end.data["visible_candidates"] != visible:
+            checks.add("versions", "失效结果处置", "failed", "最终候选与最后一次有效发布不一致。", end)
     return requests, stale
 
 
