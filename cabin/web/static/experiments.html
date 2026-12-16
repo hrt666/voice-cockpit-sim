@@ -116,12 +116,15 @@
           <h2 id="queue-title">运行队列</h2>
           <div class="actions">
             <span id="gate-status"></span>
+            <button type="button" id="verify-archive">校验 ZIP</button>
+            <input id="archive-file" type="file" accept=".zip,application/zip" hidden>
             <button type="button" id="suite-pause" hidden>本组结束后暂停</button>
             <button type="button" id="suite-resume" class="primary" hidden>继续未完成组</button>
             <a class="button" id="suite-export" hidden>导出 ZIP</a>
           </div>
         </div>
         <div class="pad queue-head">
+          <output id="archive-result" role="status" hidden></output>
           <div class="actions">
             <span id="suite-progress-text"></span>
             <label class="push inline"><input type="checkbox" id="suite-diff">仅差异与异常</label>

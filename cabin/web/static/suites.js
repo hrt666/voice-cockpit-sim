@@ -275,6 +275,28 @@ const {initSuites, openSuite, leaveSuite} = (() => {
     controlsState();
   }
 
+  async function verifyFile(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    event.target.value = '';
+    const output = el('archive-result');
+    output.hidden = false;
+    output.className = '';
+    output.textContent = '正在本机重放归档并核对证据…';
+    el('verify-archive').disabled = true;
+    try {
+      if (!file.size || file.size > 16 * 1024 * 1024) throw Error('文件须在 16 MiB 以内。');
+      const result = await request('suites/verify', {method: 'POST', headers: {'Content-Type': 'application/zip'}, body: file});
+      const gate = result.gate === 'pending' ? '待定' : statuses[result.gate];
+      output.className = result.gate === 'pending' ? 'review' : tone(result.gate);
+      output.textContent = '归档 ' + result.id.slice(0, 12) + ' · 已重放并核对 ' + result.done + '/' + result.total +
+        ' 组 · 门禁' + gate + ' · 未写入运行记录';
+    } catch (err) {
+      output.className = 'failed';
+      output.textContent = '归档复核未完成 · ' + err.message;
+    } finally { el('verify-archive').disabled = false; }
+  }
+
   async function openSuite(id) {
     leaveSuite();
     const version = revision;
@@ -316,6 +338,8 @@ const {initSuites, openSuite, leaveSuite} = (() => {
       }
     }
     el('suite-style').value = catalog.users.default_style;
+    el('verify-archive').onclick = () => el('archive-file').click();
+    el('archive-file').onchange = verifyFile;
     el('suite-all').oninput = () => checkboxes().forEach(b => { b.checked = el('suite-all').checked; });
     el('suite-controls').onclick = () => {
       checkboxes().forEach(b => { b.checked = controls.includes(b.value); });

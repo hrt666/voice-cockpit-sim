@@ -118,6 +118,8 @@ def build_parser():
     regression.add_argument("--runs-dir", type=Path, default=Path("runs"), help="与实验台共用的归档目录")
     regression.add_argument("--output", type=Path, help="保存批跑 ZIP，包含报告、配置和门禁结果")
     regression.add_argument("--resume", help="按批跑 ID 重开归档并继续未完成的配对")
+    verify = subs.add_parser("verify-archive", help="只读复核批跑 ZIP，逐项重放与重算门禁")
+    verify.add_argument("archive", type=Path, help="实验台或 regression 导出的 ZIP 文件")
     serve.add_argument("--port", default=8765, type=int, help="本地端口，默认 8765")
     serve.add_argument("--user-config", type=Path, help="从本地配置注册模拟用户命令或 fixture")
     serve.add_argument("--runs-dir", type=Path, default=Path("runs"), help="实验报告与录音种子的本机目录")
@@ -131,6 +133,16 @@ def main(argv=None):
         if args.command == "regression":
             from .experiments.regression import run
             return run(args)
+        if args.command == "verify-archive":
+            from .experiments.archive import MAX_ARCHIVE, verify_archive
+            try:
+                with args.archive.open("rb") as stream:
+                    result = verify_archive(stream.read(MAX_ARCHIVE + 1))
+            except (OSError, ValueError) as err:
+                print(f"复核未完成，{err}", file=sys.stderr)
+                return 2
+            print(compact(result))
+            return 0 if result["gate"] == "passed" else 1
         if args.command == "journey":
             from .journey.cli import run_cli
             return run_cli(args)

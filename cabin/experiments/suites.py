@@ -111,6 +111,8 @@ def diagnose(report, expected_config, expected_source):
     if executed and aligned:
         try:
             replay = verify_replay(report)
+            if replay["matches"] and evaluate_interaction(report) != score:
+                replay["score_mismatch"] = True
         except (ValueError, KeyError, IndexError, TypeError, RuntimeError) as error:
             replay["error"] = type(error).__name__
     failures = [c["id"] for c in issues if c["status"] == "failed"]
@@ -120,9 +122,8 @@ def diagnose(report, expected_config, expected_source):
         status = "not_triggered"
     elif missing or not checks or any(c["status"] == "insufficient" for c in issues):
         status = "review"
-    elif evaluate_interaction(report) != score:
+    elif replay.get("score_mismatch"):
         status = "error"
-        replay["score_mismatch"] = True
     elif report["task"]["status"] == "unfulfilled" and failures:
         status = "failed"
     elif report["task"]["status"] == "passed" and not issues:
@@ -190,7 +191,10 @@ def read_suite(key, store):
     plan = store.suite(key)
     if not plan:
         return None
-    results = store.suite_results(key)
+    return summarize_suite(plan, store.suite_results(key))
+
+
+def summarize_suite(plan, results):
     rows = [{**u, **results.get(u["index"], {"status": "pending", "gate": "pending", "runs": []})}
             for u in plan["units"]]
     gate = "pending" if len(results) < len(rows) else "passed"

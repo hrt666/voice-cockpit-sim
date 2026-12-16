@@ -158,6 +158,12 @@ def queue(page, origin, folder):
     assert complete["gate"] == "passed"
     widths(page)
     capture(page, folder, "queue")
+    before = ui("#suite-history button").count()
+    with page.expect_file_chooser() as picker:
+        keyboard(page, "#verify-archive")
+    picker.value.set_files(path)
+    expect(ui("#archive-result")).to_contain_text("已重放并核对 9/9 组 · 门禁通过", timeout=20000)
+    expect(ui("#suite-history button")).to_have_count(before)
     ui("#suite-diff").check()
     expect(ui("#suite-rows tr:visible")).to_have_count(3)
     keyboard(page, "#suite-rows tr[data-index='6'] .issue-link")
@@ -204,7 +210,9 @@ def missing_window(page, origin, folder):
     keyboard(page, "#suite-run")
     expect(ui("#gate-status")).to_have_text("门禁失败")
     expect(ui("#suite-export")).to_be_visible()
-    summary, _ = archive(page, folder, "not-triggered")
+    summary, path = archive(page, folder, "not-triggered")
+    ui("#archive-file").set_input_files(path)
+    expect(ui("#archive-result")).to_contain_text("已重放并核对 1/1 组 · 门禁失败")
     assert summary["arm_counts"] == {"not_triggered": 1}
     expect(ui("#suite-rows")).to_contain_text("未触发")
     keyboard(page, "#suite-rows td:last-child a:first-child")
