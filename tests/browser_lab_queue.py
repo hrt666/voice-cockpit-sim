@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import subprocess
+import sys
 import tempfile
 import zipfile
 from hashlib import sha256
@@ -9,7 +11,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-from browser_experiments import download, run, serve
+from browser_experiments import ROOT, download, run, serve
 
 
 def capture(page, folder, name):
@@ -263,10 +265,57 @@ def variant(page, origin, folder):
     print("Home launch picker, separate TASK-04 variant, confirmed restored candidate in replay")
 
 
+def full_matrix(page, origin, folder, scratch):
+    """Compare two independent runs by conditions and evidence, never by UUID or host latency."""
+    ui = page.locator
+    page.goto(origin + "/experiments#suite")
+    expect(ui("#suite-setup")).to_be_enabled()
+    ui("#suite-seeds").fill("0-19")
+    expect(ui("#suite-size")).to_have_text("360 次运行")
+    expect(ui("#suite-rows tr")).to_have_count(180)
+    keyboard(page, "#suite-run")
+    expect(ui("#gate-status")).to_have_text("门禁通过", timeout=180000)
+    expect(ui("#suite-progress-text")).to_have_text("180 / 180 组完成")
+    ui("#suite-diff").check()
+    expect(ui("#suite-rows tr:visible")).to_have_count(60)
+    summary, path = archive(page, folder, "full-browser")
+    assert summary["arm_counts"] == {"passed": 300, "failed": 60}
+    assert summary["counts"] == {"stable": 120, "expected_failure": 60}
+    ui("#archive-file").set_input_files(path)
+    expect(ui("#archive-result")).to_contain_text("已重放并核对 180/180 组 · 门禁通过", timeout=120000)
+    capture(page, folder, "full")
+    cli = folder.absolute() / "full-cli.zip"
+    subprocess.run([sys.executable, "-B", "-m", "cabin", "regression", "--seeds", "0-19",
+                    "--runs-dir", str(scratch / "cli"), "--output", str(cli)], cwd=ROOT, check=True,
+                   stdout=subprocess.DEVNULL, timeout=180)
+    with zipfile.ZipFile(path) as web, zipfile.ZipFile(cli) as terminal:
+        other = json.loads(terminal.read("summary.json"))
+        assert summary["id"] != other["id"]
+        assert summary["plan_sha256"] == other["plan_sha256"]
+        assert len(other["rows"]) == 180
+        for left, right in zip(summary["rows"], other["rows"]):
+            for key in ("case", "seed", "dispatch", "gate", "status"):
+                assert left[key] == right[key], (left["index"], key)
+            assert len(left["runs"]) == len(right["runs"]) == 2
+            for a, b in zip(left["runs"], right["runs"]):
+                assert a["run_id"] != b["run_id"] and a["assistant"] == b["assistant"]
+                one = json.loads(web.read("runs/" + a["run_id"] + ".json"))
+                two = json.loads(terminal.read("runs/" + b["run_id"] + ".json"))
+                for key in ("config", "comparison", "task", "initial_state", "final_state", "engine_events", "commits"):
+                    assert one[key] == two[key], (left["case"], left["seed"], a["assistant"], key)
+                for report in (one, two):
+                    for event in report["timeline"]:
+                        event.pop("elapsed_ms", None)
+                assert one["timeline"] == two["timeline"], (left["case"], left["seed"], a["assistant"])
+    print("Browser and independent CLI matched all 360 reports, including virtual time and commits.",
+          summary["plan_sha256"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chromium")
     parser.add_argument("--artifacts", type=Path)
+    parser.add_argument("--full-matrix", action="store_true", help="实跑 360 次，再与独立 CLI 批次逐份对照")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         folder = args.artifacts or Path(tmp)
@@ -277,7 +326,7 @@ def main():
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
         page.on("response", lambda r: errors.append((r.url, r.status)) if r.status >= 400 else None)
-        with serve(Path(tmp)) as origin:
+        with serve(Path(tmp), user_config=None) as origin:
             def local(route):
                 if route.request.url.startswith(origin + "/"):
                     route.continue_()
@@ -290,6 +339,8 @@ def main():
             queue(page, origin, folder)
             missing_window(page, origin, folder)
             variant(page, origin, folder)
+            if args.full_matrix:
+                full_matrix(page, origin, folder, Path(tmp))
             assert not errors and not external, (errors, external)
             print("Chromium", browser.version, "320/390/768/885/1280/1440 px, no overflow, errors or external requests")
             browser.close()

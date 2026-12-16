@@ -17,9 +17,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @contextmanager
-def serve(folder, port=0):
-    proc = subprocess.Popen([sys.executable, "-B", "-m", "cabin", "serve", "--port", str(port),
-                             "--runs-dir", str(folder / "db"), "--user-config", "examples/users/providers.json"], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+def serve(folder, port=0, *, user_config="examples/users/providers.json"):
+    args = [sys.executable, "-B", "-m", "cabin", "serve", "--port", str(port), "--runs-dir", str(folder / "db")]
+    if user_config:
+        args.extend(["--user-config", user_config])
+    proc = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, text=True)
     try:
         line = proc.stdout.readline()
         yield re.search(r"http://127\.0\.0\.1:\d+", line).group()
