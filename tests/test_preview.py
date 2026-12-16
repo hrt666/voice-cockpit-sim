@@ -5,6 +5,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from http.client import HTTPConnection
+from tempfile import TemporaryDirectory
 from threading import Barrier, Thread
 
 from cabin.preview import PanelServer
@@ -38,7 +39,9 @@ class NavigationTests(unittest.TestCase):
 
 class PreviewTests(unittest.TestCase):
     def setUp(self):
-        self.server = PanelServer(0)
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.server = PanelServer(0, runs_dir=tmp.name)
         self.addCleanup(self.server.server_close)
         thread = Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
         thread.start()
