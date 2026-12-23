@@ -2,33 +2,55 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark"><title>评测与回放 · 座舱实验台</title>
-<link rel="stylesheet" href="/assets/tasks.css"><link rel="stylesheet" href="/assets/replay.css">
+<meta name="color-scheme" content="light"><link rel="stylesheet" href="/assets/workbench.css">
+<title>评测与回放 · 座舱实验台</title>
+<link rel="stylesheet" href="/assets/replay.css">
 <script src="/assets/pcm-playback.js" defer></script>
 <script type="module" src="/assets/replay.js"></script>
 </head>
-<body>
-<header><div class="bar"><strong class="brand">座舱实验台</strong><nav aria-label="工作台"><a href="/">座舱控制台</a><a href="/tasks">任务剧本</a><a href="/experiments">实验运行台</a><a href="/replay" aria-current="page">评测与回放</a></nav></div></header>
-<main>
-  <div class="hero"><h1>评测与回放</h1><p>对照乘员的请求、助手的答复和车机实际生效的变化。</p></div>
+<body class="replay-page">
+{{navigation}}
+<main id="main" tabindex="-1">
+  <div class="page-title">
+    <h1>评测与回放</h1>
+    <a id="back-suite" hidden>返回批次</a>
+    <p id="replay-status" role="status" aria-live="polite">正在读取实验历史…</p>
+  </div>
   <section class="box picker" aria-label="选择历史运行">
-    <div class="head"><h2>历史运行</h2><button id="import-report" type="button">打开报告文件</button><input id="report-file" type="file" accept=".json,.jsonl,application/json" multiple hidden></div>
-    <div class="pad picks"><label>A 侧运行<select id="run-a"></select></label><label>B 侧运行<select id="run-b"></select></label></div>
-    <details class="pad by-id"><summary>按完整 run ID 打开</summary>
+    <div class="picks"><label>A 侧运行<select id="run-a"></select></label><label>B 侧运行<select id="run-b"></select></label>
+      <button id="import-report" type="button">打开报告文件</button>
+      <input id="report-file" type="file" accept=".json,.jsonl,application/json" multiple hidden>
+    </div>
+    <details class="by-id"><summary>按完整 run ID 打开</summary>
       <form id="lookup-runs" class="seek"><label>A 侧 run ID<input id="id-a" required maxlength="32" spellcheck="false"></label>
         <label>B 侧 run ID（可选）<input id="id-b" maxlength="32" spellcheck="false"></label>
         <button type="submit">读取历史运行</button></form>
     </details>
   </section>
-  <p id="replay-status" role="status" aria-live="polite">正在读取实验历史…</p>
   <div id="replay-content" hidden>
     <section class="outcomes sides" id="outcomes" aria-label="评测结果"></section>
+    <section class="box" id="final-diff" hidden aria-label="最终车况差异"></section>
     <section class="box timeline-box" aria-labelledby="timeline-title">
-      <div class="head"><h2 id="timeline-title">证据时间线</h2></div>
+      <div class="head"><h2 id="timeline-title" tabindex="-1">证据时间线</h2>
+        <div class="actions"><span class="hint" id="position" role="status"></span>
+          <button type="button" id="prev-event">上一项</button>
+          <button type="button" id="next-event">下一项</button>
+        </div>
+      </div>
       <div class="pad">
-        <div class="seek"><label>按轮次<select id="turn"></select></label><label>时间基准<select id="clock"></select></label>
-          <label>跳到<input id="time" type="number" min="0" step="any" inputmode="decimal"></label><button id="seek" type="button">定位</button></div>
-        <p class="hint" id="position" role="status"></p>
+        <div class="timeline-controls">
+          <div class="seek"><label>按轮次<select id="turn"></select></label><label>时间基准<select id="clock"></select></label>
+            <label>跳到<input id="time" type="number" min="0" step="any" inputmode="decimal"></label><button id="seek" type="button">定位</button></div>
+          <div class="filter">
+            <label>事件类别<select id="event-type">
+              <option value="">全部类别</option><option value="user">乘员输入</option>
+              <option value="speech">播报与指代</option><option value="task">任务与候选</option>
+              <option value="tool">工具与回执</option><option value="commit">车机写入</option>
+            </select></label>
+            <label>搜索当前范围<input type="search" id="event-search" placeholder="事件名、内容或编号"></label>
+            <button type="button" id="clear-search">清除</button>
+          </div>
+        </div>
         <div class="sides" id="timeline"></div>
       </div>
     </section>

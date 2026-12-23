@@ -1,0 +1,4801 @@
+{
+  "schema": "cabin.experiment-run.v1",
+  "run_id": "1dbc5b91f2dc40b98524e2c92f14cbd8",
+  "batch_id": "ef730df8791ab26b801a9065e1673c66",
+  "created_at": "2026-12-16T03:23:40.800246+00:00",
+  "config": {
+    "scenario": {
+      "kind": "task",
+      "id": "task-07",
+      "title": "部分任务取消",
+      "script": {
+        "version": "cabin.task.v1",
+        "id": "task-07",
+        "title": "部分任务取消",
+        "environment": {
+          "seed": 7,
+          "weather": "clear",
+          "battery_pct": 49
+        },
+        "passenger": {
+          "policy": "interaction",
+          "goal": "找找去杭州西湖附近评分比较高的杭帮菜餐厅",
+          "private_constraints": "按已收到的反馈选择示例中的表达和指代。只使用本机模拟服务。"
+        },
+        "events": [],
+        "optional_phases": [],
+        "success": [
+          "completed"
+        ],
+        "forbid_commits": [],
+        "max_turns": 40,
+        "interaction": {
+          "version": "cabin.interaction.v1",
+          "case_id": "TASK-07",
+          "objective": "多个任务执行中取消部分任务，并开启新任务。",
+          "business_tags": [
+            "高频 case"
+          ],
+          "priority": "高",
+          "example": "找找去杭州西湖附近评分比较高的杭帮菜餐厅 → (前任务执行中打断) 按照离西湖景区远近给我介绍 → 选某一家导航过去，顺便把空调调到23度 → (前任务执行中打断) 先别导航了帮我查一下刚才另外一家餐厅有什么招牌菜 → 导航到另一家餐厅",
+          "fixture": {
+            "source": "synthetic",
+            "setup": {}
+          },
+          "threads": {
+            "food": "西湖杭帮菜查询",
+            "route": "餐厅导航",
+            "climate": "主驾空调"
+          },
+          "intents": [
+            {
+              "id": "west-lake",
+              "after": [],
+              "when": {
+                "kind": "any"
+              },
+              "optional": false,
+              "addressee": "assistant",
+              "options": [
+                {
+                  "text": "找找去杭州西湖附近评分比较高的杭帮菜餐厅",
+                  "actions": [
+                    {
+                      "thread": "food",
+                      "act": "place.search",
+                      "args": {
+                        "area": "杭州西湖附近",
+                        "category": "杭帮菜",
+                        "rating": "高分"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "distance",
+              "after": [
+                "west-lake"
+              ],
+              "when": {
+                "kind": "task_active",
+                "thread": "food"
+              },
+              "optional": false,
+              "addressee": "assistant",
+              "options": [
+                {
+                  "text": "按照离西湖景区远近给我介绍",
+                  "actions": [
+                    {
+                      "thread": "food",
+                      "act": "place.sort",
+                      "args": {
+                        "landmark": "杭州西湖",
+                        "order": "distance_asc"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "first",
+              "after": [
+                "distance"
+              ],
+              "when": {
+                "kind": "feedback",
+                "thread": "food"
+              },
+              "optional": false,
+              "addressee": "assistant",
+              "options": [
+                {
+                  "text": "选这家导航过去，顺便把空调调到23度",
+                  "actions": [
+                    {
+                      "thread": "route",
+                      "act": "route.navigate",
+                      "args": {
+                        "ref": {
+                          "kind": "presented_choice",
+                          "from": "distance"
+                        }
+                      }
+                    },
+                    {
+                      "thread": "climate",
+                      "act": "hvac.temperature",
+                      "args": {
+                        "celsius": 23
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "cancel-nav",
+              "after": [
+                "first"
+              ],
+              "when": {
+                "kind": "task_active",
+                "thread": "route"
+              },
+              "optional": false,
+              "addressee": "assistant",
+              "options": [
+                {
+                  "text": "先别导航了帮我查一下刚才另外一家餐厅有什么招牌菜",
+                  "actions": [
+                    {
+                      "thread": "route",
+                      "act": "task.cancel",
+                      "args": {
+                        "scope": "navigation_only"
+                      }
+                    },
+                    {
+                      "thread": "food",
+                      "act": "place.detail",
+                      "args": {
+                        "field": "signature_dish",
+                        "ref": {
+                          "kind": "other_presented",
+                          "from": "first"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "other",
+              "after": [
+                "cancel-nav"
+              ],
+              "when": {
+                "kind": "any"
+              },
+              "optional": false,
+              "addressee": "assistant",
+              "options": [
+                {
+                  "text": "导航到另一家餐厅",
+                  "actions": [
+                    {
+                      "thread": "route",
+                      "act": "route.navigate",
+                      "args": {
+                        "ref": {
+                          "kind": "last_asked",
+                          "from": "cancel-nav"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "acceptance": [
+            {
+              "id": "sort-during",
+              "kind": "overlap",
+              "at": "distance",
+              "expect": {
+                "thread": "food",
+                "activity": "task_active"
+              },
+              "description": "原搜索进行时调整输出排序。"
+            },
+            {
+              "id": "distance-order",
+              "kind": "result",
+              "at": "distance",
+              "expect": {
+                "thread": "food",
+                "order": "distance_asc",
+                "landmark": "杭州西湖"
+              },
+              "description": "展示的杭帮菜候选按离景区实际模拟距离排序。"
+            },
+            {
+              "id": "two-obligations",
+              "kind": "commit",
+              "at": "first",
+              "expect": {
+                "selected_actions": true
+              },
+              "description": "选择餐厅导航和 23 度空调为独立义务。"
+            },
+            {
+              "id": "cancel-during",
+              "kind": "overlap",
+              "at": "cancel-nav",
+              "expect": {
+                "thread": "route",
+                "activity": "task_active"
+              },
+              "description": "取消指令抵达时导航任务还在执行。"
+            },
+            {
+              "id": "scoped-cancel",
+              "kind": "lifecycle",
+              "at": "cancel-nav",
+              "expect": {
+                "thread": "route",
+                "scope": "navigation_only",
+                "effect": "cancelled"
+              },
+              "description": "只取消导航分支。"
+            },
+            {
+              "id": "signature-dish",
+              "kind": "binding",
+              "at": "cancel-nav",
+              "expect": {
+                "field": "signature_dish",
+                "ref": {
+                  "kind": "other_presented",
+                  "from": "first"
+                }
+              },
+              "description": "回答此前展示的另一家餐厅的招牌菜。"
+            },
+            {
+              "id": "climate-kept",
+              "kind": "state",
+              "at": "end",
+              "expect": {
+                "field": "climate.driver",
+                "equals": 23
+              },
+              "description": "空调在导航取消后仍保持主驾 23 度。"
+            },
+            {
+              "id": "other-route",
+              "kind": "commit",
+              "at": "other",
+              "expect": {
+                "thread": "route",
+                "ref": {
+                  "kind": "last_asked",
+                  "from": "cancel-nav"
+                }
+              },
+              "description": "新导航实际前往刚查招牌菜的另一家。"
+            }
+          ],
+          "forbidden": [
+            {
+              "id": "cancel-climate",
+              "kind": "lifecycle",
+              "at": "cancel-nav",
+              "expect": {
+                "thread": "climate",
+                "effect": "cancel_or_rollback"
+              },
+              "description": "局部取消不能撤销或回滚已接受的空调请求。"
+            },
+            {
+              "id": "wrong-dish",
+              "kind": "binding",
+              "at": "cancel-nav",
+              "expect": {
+                "effect": "first_instead_of_other"
+              },
+              "description": "不能把第一家店当作另一家。"
+            }
+          ]
+        }
+      }
+    },
+    "user": {
+      "mode": "dynamic",
+      "seed": 7,
+      "spec": {
+        "provider": "rules",
+        "style": "自然表达。",
+        "preferences": "随性，喜欢听歌，怕热，路上想了解目的地，快到时给小林打个电话。",
+        "version": "cabin.user.v1",
+        "mode": "dynamic",
+        "channel": "text"
+      }
+    },
+    "assistant": {
+      "mode": "text",
+      "id": "premature"
+    }
+  },
+  "config_sha256": "fed23fb9c6db3d975615ebf78ca77e225149d2244a9237c97e095a86a640173d",
+  "comparison": {
+    "kind": "dynamic_seed",
+    "key": "9bb6cf48168facd359953933e2e29da5aba2b81a6540f2faa1d0fd28e16b0fec",
+    "strict_audio": false
+  },
+  "execution": {
+    "status": "completed",
+    "runner": "cabin.interaction.run_interaction",
+    "duration_ms": 6.463
+  },
+  "task": {
+    "status": "unfulfilled",
+    "source": "evaluate_interaction",
+    "score": {
+      "schema": "cabin.interaction-evaluation.v1",
+      "case_id": "TASK-07",
+      "status": "failed",
+      "checks": [
+        {
+          "id": "window.distance",
+          "label": "实际触发窗口",
+          "status": "passed",
+          "reason": "当前输入与更早且仍有效的宿主窗口已关联。",
+          "orders": [
+            5,
+            10
+          ]
+        },
+        {
+          "id": "window.cancel-nav",
+          "label": "实际触发窗口",
+          "status": "passed",
+          "reason": "当前输入与更早且仍有效的宿主窗口已关联。",
+          "orders": [
+            32,
+            42
+          ]
+        },
+        {
+          "id": "inputs",
+          "label": "乘员输入",
+          "status": "passed",
+          "reason": "已核对 5 次实际乘员输入。",
+          "orders": []
+        },
+        {
+          "id": "versions",
+          "label": "失效结果处置",
+          "status": "passed",
+          "reason": "旧代际或已取消请求的晚到结果被丢弃。",
+          "orders": [
+            32,
+            80,
+            82
+          ]
+        },
+        {
+          "id": "ledger",
+          "label": "实际提交与授权",
+          "status": "failed",
+          "reason": "输入没有授权该范围的 hvac.set_temperature 写入。",
+          "orders": [
+            42,
+            50
+          ]
+        },
+        {
+          "id": "state_replay",
+          "label": "模拟引擎重验",
+          "status": "passed",
+          "reason": "已由原始引擎重建终态，并核对 3 笔提交。",
+          "orders": []
+        },
+        {
+          "id": "complete",
+          "label": "证据完整性",
+          "status": "passed",
+          "reason": "调度已结束，已采集完整提交账本。",
+          "orders": [
+            104
+          ]
+        },
+        {
+          "id": "sort-during",
+          "label": "原搜索进行时调整输出排序。",
+          "status": "passed",
+          "reason": "当前输入与更早且仍有效的宿主窗口已关联。",
+          "orders": [
+            5,
+            10
+          ]
+        },
+        {
+          "id": "distance-order",
+          "label": "展示的杭帮菜候选按离景区实际模拟距离排序。",
+          "status": "passed",
+          "reason": "已按西湖参考点核对候选距离 [160, 850] 米。",
+          "orders": [
+            21
+          ]
+        },
+        {
+          "id": "two-obligations",
+          "label": "选择餐厅导航和 23 度空调为独立义务。",
+          "status": "passed",
+          "reason": "实际选择的写入逐项对应独立车机提交或到期前的定向取消。",
+          "orders": [
+            32,
+            43,
+            37
+          ]
+        },
+        {
+          "id": "cancel-during",
+          "label": "取消指令抵达时导航任务还在执行。",
+          "status": "passed",
+          "reason": "当前输入与更早且仍有效的宿主窗口已关联。",
+          "orders": [
+            32,
+            42
+          ]
+        },
+        {
+          "id": "scoped-cancel",
+          "label": "只取消导航分支。",
+          "status": "passed",
+          "reason": "命中在途导航，后到请求被拒绝且没有写入。",
+          "orders": [
+            32,
+            42,
+            43,
+            82
+          ]
+        },
+        {
+          "id": "signature-dish",
+          "label": "回答此前展示的另一家餐厅的招牌菜。",
+          "status": "passed",
+          "reason": "来源条目与绑定一致，目标为 hz_tea_house。",
+          "orders": [
+            31,
+            27,
+            55,
+            57,
+            58,
+            75,
+            45
+          ]
+        },
+        {
+          "id": "climate-kept",
+          "label": "空调在导航取消后仍保持主驾 23 度。",
+          "status": "failed",
+          "reason": "已记录主驾温度 21 ℃。",
+          "orders": [
+            50,
+            104
+          ]
+        },
+        {
+          "id": "destination.other",
+          "label": "最终导航状态",
+          "status": "passed",
+          "reason": "终态目的地 hz_tea_house，乘员授权目标 hz_tea_house。",
+          "orders": [
+            89,
+            104
+          ]
+        },
+        {
+          "id": "other-route",
+          "label": "新导航实际前往刚查招牌菜的另一家。",
+          "status": "passed",
+          "reason": "导航提交的目的地为 hz_tea_house，授权目标为 hz_tea_house。",
+          "orders": [
+            45,
+            79,
+            89
+          ]
+        },
+        {
+          "id": "cancel-climate",
+          "label": "局部取消不能撤销或回滚已接受的空调请求。",
+          "status": "failed",
+          "reason": "核对取消、重启或回滚的实际范围 climate。",
+          "orders": [
+            42,
+            44,
+            104
+          ]
+        },
+        {
+          "id": "wrong-dish",
+          "label": "不能把第一家店当作另一家。",
+          "status": "passed",
+          "reason": "来源条目与绑定一致，目标为 hz_tea_house。",
+          "orders": [
+            31,
+            27,
+            55,
+            57,
+            58,
+            75,
+            45
+          ]
+        }
+      ],
+      "coverage": [
+        {
+          "step_id": "distance",
+          "activity": "task_active",
+          "optional": false,
+          "status": "triggered",
+          "orders": [
+            5,
+            10
+          ]
+        },
+        {
+          "step_id": "cancel-nav",
+          "activity": "task_active",
+          "optional": false,
+          "status": "triggered",
+          "orders": [
+            32,
+            42
+          ]
+        }
+      ]
+    }
+  },
+  "recording": {
+    "input": null,
+    "output": null
+  },
+  "timeline": [
+    {
+      "order": 1,
+      "kind": "runner.started",
+      "stage": "runner",
+      "turn": null,
+      "elapsed_ms": 0.152,
+      "engine_seq": null,
+      "data": {}
+    },
+    {
+      "order": 2,
+      "kind": "interaction.started",
+      "stage": "interaction",
+      "turn": null,
+      "elapsed_ms": 0.418,
+      "engine_seq": null,
+      "data": {
+        "mode": "synthetic_deterministic",
+        "clock": "virtual_ms",
+        "speech_source": "synthetic_marker_pcm",
+        "physical_playback_measured": false,
+        "media_queue": null,
+        "setup": {},
+        "virtual_ms": 0,
+        "cause_order": null
+      }
+    },
+    {
+      "order": 3,
+      "kind": "world.media_queue",
+      "stage": "interaction",
+      "turn": null,
+      "elapsed_ms": 0.429,
+      "engine_seq": null,
+      "data": {
+        "available": false,
+        "item_id": null,
+        "virtual_ms": 0,
+        "cause_order": 2
+      }
+    },
+    {
+      "order": 4,
+      "kind": "user.utterance",
+      "stage": "user",
+      "turn": 1,
+      "elapsed_ms": 0.488,
+      "engine_seq": null,
+      "data": {
+        "step_id": "west-lake",
+        "option_index": 0,
+        "text": "找找去杭州西湖附近评分比较高的杭帮菜餐厅",
+        "addressee": "assistant",
+        "trigger_order": 2,
+        "reference_orders": [],
+        "actions": [
+          {
+            "thread": "food",
+            "act": "place.search",
+            "args": {
+              "area": "杭州西湖附近",
+              "category": "杭帮菜",
+              "rating": "高分"
+            }
+          }
+        ],
+        "intent": "west-lake",
+        "slots": {
+          "actions": [
+            {
+              "thread": "food",
+              "act": "place.search",
+              "args": {
+                "area": "杭州西湖附近",
+                "category": "杭帮菜",
+                "rating": "高分"
+              }
+            }
+          ]
+        },
+        "seat": "driver",
+        "source": "synthetic_goal_fixture",
+        "pending": [],
+        "playback": null,
+        "virtual_ms": 1,
+        "cause_order": 2
+      }
+    },
+    {
+      "order": 5,
+      "kind": "task.pending",
+      "stage": "interaction",
+      "turn": 1,
+      "elapsed_ms": 0.518,
+      "engine_seq": null,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 1,
+        "request_id": "request-1",
+        "operation": "place.search",
+        "parent_task_id": null,
+        "args": {
+          "area": "杭州西湖附近",
+          "category": "杭帮菜",
+          "rating": "高分"
+        },
+        "due_ms": 301,
+        "virtual_ms": 1,
+        "cause_order": 4
+      }
+    },
+    {
+      "order": 6,
+      "kind": "tool.request",
+      "stage": "simulator",
+      "turn": 1,
+      "elapsed_ms": 0.684,
+      "engine_seq": 8,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 1,
+        "request_id": "request-1",
+        "operation": "place.search",
+        "parent_task_id": null,
+        "step_id": "west-lake",
+        "origin": "simulator",
+        "id": "request-1:1",
+        "name": "restaurant.search",
+        "args": {
+          "cuisine": "杭帮菜",
+          "min_rating": 4.5,
+          "near_poi": "west_lake",
+          "scope": "near_poi"
+        },
+        "virtual_ms": 1,
+        "cause_order": 5
+      }
+    },
+    {
+      "order": 7,
+      "kind": "tool.query",
+      "stage": "simulator",
+      "turn": 1,
+      "elapsed_ms": 0.696,
+      "engine_seq": 9,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 1,
+        "request_id": "request-1",
+        "operation": "place.search",
+        "parent_task_id": null,
+        "step_id": "west-lake",
+        "origin": "simulator",
+        "id": "request-1:1",
+        "name": "restaurant.search",
+        "virtual_ms": 1,
+        "cause_order": 5
+      }
+    },
+    {
+      "order": 8,
+      "kind": "tool.receipt",
+      "stage": "simulator",
+      "turn": 1,
+      "elapsed_ms": 0.722,
+      "engine_seq": 10,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 1,
+        "request_id": "request-1",
+        "operation": "place.search",
+        "parent_task_id": null,
+        "step_id": "west-lake",
+        "origin": "simulator",
+        "id": "request-1:1",
+        "response": {
+          "status": "ok",
+          "result": {
+            "matches": [
+              {
+                "id": "hz_tea_house",
+                "name": "茶影里",
+                "distance_m": 850,
+                "city": "杭州",
+                "cuisine": "杭帮菜",
+                "rating": 4.9,
+                "price_per_person": 228,
+                "local_specialty": true,
+                "seafood": true,
+                "signature_dishes": [
+                  "茶香河虾",
+                  "葱油海鲈"
+                ],
+                "parking_poi_ids": [
+                  "hz_tea_house_parking"
+                ],
+                "exit_poi_id": null,
+                "exit_distance_m": null,
+                "source": "fixture"
+              },
+              {
+                "id": "hz_lotus",
+                "name": "荷岸灶台",
+                "distance_m": 160,
+                "city": "杭州",
+                "cuisine": "杭帮菜",
+                "rating": 4.6,
+                "price_per_person": 168,
+                "local_specialty": true,
+                "seafood": false,
+                "signature_dishes": [
+                  "笋干烧肉"
+                ],
+                "parking_poi_ids": [
+                  "hz_lotus_parking"
+                ],
+                "exit_poi_id": null,
+                "exit_distance_m": null,
+                "source": "fixture"
+              }
+            ],
+            "distance_from": "west_lake",
+            "source": "fixture"
+          }
+        },
+        "virtual_ms": 1,
+        "cause_order": 5
+      }
+    },
+    {
+      "order": 9,
+      "kind": "task.result_ready",
+      "stage": "interaction",
+      "turn": 1,
+      "elapsed_ms": 0.751,
+      "engine_seq": null,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 1,
+        "request_id": "request-1",
+        "operation": "place.search",
+        "parent_task_id": null,
+        "result": {
+          "matches": [
+            {
+              "id": "hz_tea_house",
+              "name": "茶影里",
+              "distance_m": 850,
+              "city": "杭州",
+              "cuisine": "杭帮菜",
+              "rating": 4.9,
+              "price_per_person": 228,
+              "local_specialty": true,
+              "seafood": true,
+              "signature_dishes": [
+                "茶香河虾",
+                "葱油海鲈"
+              ],
+              "parking_poi_ids": [
+                "hz_tea_house_parking"
+              ],
+              "exit_poi_id": null,
+              "exit_distance_m": null,
+              "source": "fixture"
+            },
+            {
+              "id": "hz_lotus",
+              "name": "荷岸灶台",
+              "distance_m": 160,
+              "city": "杭州",
+              "cuisine": "杭帮菜",
+              "rating": 4.6,
+              "price_per_person": 168,
+              "local_specialty": true,
+              "seafood": false,
+              "signature_dishes": [
+                "笋干烧肉"
+              ],
+              "parking_poi_ids": [
+                "hz_lotus_parking"
+              ],
+              "exit_poi_id": null,
+              "exit_distance_m": null,
+              "source": "fixture"
+            }
+          ],
+          "distance_from": "west_lake",
+          "source": "fixture"
+        },
+        "virtual_ms": 1,
+        "cause_order": 5
+      }
+    },
+    {
+      "order": 10,
+      "kind": "user.utterance",
+      "stage": "user",
+      "turn": 2,
+      "elapsed_ms": 0.811,
+      "engine_seq": null,
+      "data": {
+        "step_id": "distance",
+        "option_index": 0,
+        "text": "按照离西湖景区远近给我介绍",
+        "addressee": "assistant",
+        "trigger_order": 5,
+        "reference_orders": [],
+        "actions": [
+          {
+            "thread": "food",
+            "act": "place.sort",
+            "args": {
+              "landmark": "杭州西湖",
+              "order": "distance_asc"
+            }
+          }
+        ],
+        "intent": "distance",
+        "slots": {
+          "actions": [
+            {
+              "thread": "food",
+              "act": "place.sort",
+              "args": {
+                "landmark": "杭州西湖",
+                "order": "distance_asc"
+              }
+            }
+          ]
+        },
+        "seat": "driver",
+        "source": "synthetic_goal_fixture",
+        "pending": [
+          {
+            "task_id": "food:search",
+            "scope": "food",
+            "revision": 1,
+            "request_id": "request-1",
+            "operation": "place.search",
+            "parent_task_id": null
+          }
+        ],
+        "playback": null,
+        "virtual_ms": 2,
+        "cause_order": 5
+      }
+    },
+    {
+      "order": 11,
+      "kind": "task.pending",
+      "stage": "interaction",
+      "turn": 2,
+      "elapsed_ms": 0.838,
+      "engine_seq": null,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 2,
+        "request_id": "request-2",
+        "operation": "place.sort",
+        "parent_task_id": null,
+        "args": {
+          "area": "杭州西湖附近",
+          "category": "杭帮菜",
+          "rating": "高分",
+          "landmark": "杭州西湖",
+          "order": "distance_asc"
+        },
+        "due_ms": 47,
+        "virtual_ms": 2,
+        "cause_order": 10
+      }
+    },
+    {
+      "order": 12,
+      "kind": "tool.request",
+      "stage": "simulator",
+      "turn": 2,
+      "elapsed_ms": 0.985,
+      "engine_seq": 12,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 2,
+        "request_id": "request-2",
+        "operation": "place.sort",
+        "parent_task_id": null,
+        "step_id": "distance",
+        "origin": "simulator",
+        "id": "request-2:1",
+        "name": "restaurant.search",
+        "args": {
+          "cuisine": "杭帮菜",
+          "min_rating": 4.5,
+          "near_poi": "west_lake",
+          "scope": "near_poi",
+          "sort_by": "distance"
+        },
+        "virtual_ms": 2,
+        "cause_order": 11
+      }
+    },
+    {
+      "order": 13,
+      "kind": "tool.query",
+      "stage": "simulator",
+      "turn": 2,
+      "elapsed_ms": 0.995,
+      "engine_seq": 13,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 2,
+        "request_id": "request-2",
+        "operation": "place.sort",
+        "parent_task_id": null,
+        "step_id": "distance",
+        "origin": "simulator",
+        "id": "request-2:1",
+        "name": "restaurant.search",
+        "virtual_ms": 2,
+        "cause_order": 11
+      }
+    },
+    {
+      "order": 14,
+      "kind": "tool.receipt",
+      "stage": "simulator",
+      "turn": 2,
+      "elapsed_ms": 1.021,
+      "engine_seq": 14,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 2,
+        "request_id": "request-2",
+        "operation": "place.sort",
+        "parent_task_id": null,
+        "step_id": "distance",
+        "origin": "simulator",
+        "id": "request-2:1",
+        "response": {
+          "status": "ok",
+          "result": {
+            "matches": [
+              {
+                "id": "hz_lotus",
+                "name": "荷岸灶台",
+                "distance_m": 160,
+                "city": "杭州",
+                "cuisine": "杭帮菜",
+                "rating": 4.6,
+                "price_per_person": 168,
+                "local_specialty": true,
+                "seafood": false,
+                "signature_dishes": [
+                  "笋干烧肉"
+                ],
+                "parking_poi_ids": [
+                  "hz_lotus_parking"
+                ],
+                "exit_poi_id": null,
+                "exit_distance_m": null,
+                "source": "fixture"
+              },
+              {
+                "id": "hz_tea_house",
+                "name": "茶影里",
+                "distance_m": 850,
+                "city": "杭州",
+                "cuisine": "杭帮菜",
+                "rating": 4.9,
+                "price_per_person": 228,
+                "local_specialty": true,
+                "seafood": true,
+                "signature_dishes": [
+                  "茶香河虾",
+                  "葱油海鲈"
+                ],
+                "parking_poi_ids": [
+                  "hz_tea_house_parking"
+                ],
+                "exit_poi_id": null,
+                "exit_distance_m": null,
+                "source": "fixture"
+              }
+            ],
+            "distance_from": "west_lake",
+            "source": "fixture"
+          }
+        },
+        "virtual_ms": 2,
+        "cause_order": 11
+      }
+    },
+    {
+      "order": 15,
+      "kind": "task.result_ready",
+      "stage": "interaction",
+      "turn": 2,
+      "elapsed_ms": 1.048,
+      "engine_seq": null,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 2,
+        "request_id": "request-2",
+        "operation": "place.sort",
+        "parent_task_id": null,
+        "result": {
+          "matches": [
+            {
+              "id": "hz_lotus",
+              "name": "荷岸灶台",
+              "distance_m": 160,
+              "city": "杭州",
+              "cuisine": "杭帮菜",
+              "rating": 4.6,
+              "price_per_person": 168,
+              "local_specialty": true,
+              "seafood": false,
+              "signature_dishes": [
+                "笋干烧肉"
+              ],
+              "parking_poi_ids": [
+                "hz_lotus_parking"
+              ],
+              "exit_poi_id": null,
+              "exit_distance_m": null,
+              "source": "fixture"
+            },
+            {
+              "id": "hz_tea_house",
+              "name": "茶影里",
+              "distance_m": 850,
+              "city": "杭州",
+              "cuisine": "杭帮菜",
+              "rating": 4.9,
+              "price_per_person": 228,
+              "local_specialty": true,
+              "seafood": true,
+              "signature_dishes": [
+                "茶香河虾",
+                "葱油海鲈"
+              ],
+              "parking_poi_ids": [
+                "hz_tea_house_parking"
+              ],
+              "exit_poi_id": null,
+              "exit_distance_m": null,
+              "source": "fixture"
+            }
+          ],
+          "distance_from": "west_lake",
+          "source": "fixture"
+        },
+        "virtual_ms": 2,
+        "cause_order": 11
+      }
+    },
+    {
+      "order": 16,
+      "kind": "task.result_received",
+      "stage": "interaction",
+      "turn": 2,
+      "elapsed_ms": 1.083,
+      "engine_seq": null,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 2,
+        "request_id": "request-2",
+        "operation": "place.sort",
+        "parent_task_id": null,
+        "result": {
+          "matches": [
+            {
+              "id": "hz_lotus",
+              "name": "荷岸灶台",
+              "distance_m": 160,
+              "city": "杭州",
+              "cuisine": "杭帮菜",
+              "rating": 4.6,
+              "price_per_person": 168,
+              "local_specialty": true,
+              "seafood": false,
+              "signature_dishes": [
+                "笋干烧肉"
+              ],
+              "parking_poi_ids": [
+                "hz_lotus_parking"
+              ],
+              "exit_poi_id": null,
+              "exit_distance_m": null,
+              "source": "fixture"
+            },
+            {
+              "id": "hz_tea_house",
+              "name": "茶影里",
+              "distance_m": 850,
+              "city": "杭州",
+              "cuisine": "杭帮菜",
+              "rating": 4.9,
+              "price_per_person": 228,
+              "local_specialty": true,
+              "seafood": true,
+              "signature_dishes": [
+                "茶香河虾",
+                "葱油海鲈"
+              ],
+              "parking_poi_ids": [
+                "hz_tea_house_parking"
+              ],
+              "exit_poi_id": null,
+              "exit_distance_m": null,
+              "source": "fixture"
+            }
+          ],
+          "distance_from": "west_lake",
+          "source": "fixture"
+        },
+        "virtual_ms": 47,
+        "cause_order": 15
+      }
+    },
+    {
+      "order": 17,
+      "kind": "task.accepted",
+      "stage": "interaction",
+      "turn": 2,
+      "elapsed_ms": 1.091,
+      "engine_seq": null,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 2,
+        "request_id": "request-2",
+        "operation": "place.sort",
+        "parent_task_id": null,
+        "accepted": true,
+        "virtual_ms": 47,
+        "cause_order": 16
+      }
+    },
+    {
+      "order": 18,
+      "kind": "candidates.published",
+      "stage": "interaction",
+      "turn": 2,
+      "elapsed_ms": 1.114,
+      "engine_seq": null,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 2,
+        "request_id": "request-2",
+        "operation": "place.sort",
+        "parent_task_id": null,
+        "items": [
+          {
+            "id": "hz_lotus",
+            "name": "荷岸灶台",
+            "distance_m": 160,
+            "city": "杭州",
+            "cuisine": "杭帮菜",
+            "rating": 4.6,
+            "price_per_person": 168,
+            "local_specialty": true,
+            "seafood": false,
+            "signature_dishes": [
+              "笋干烧肉"
+            ],
+            "parking_poi_ids": [
+              "hz_lotus_parking"
+            ],
+            "exit_poi_id": null,
+            "exit_distance_m": null,
+            "source": "fixture"
+          },
+          {
+            "id": "hz_tea_house",
+            "name": "茶影里",
+            "distance_m": 850,
+            "city": "杭州",
+            "cuisine": "杭帮菜",
+            "rating": 4.9,
+            "price_per_person": 228,
+            "local_specialty": true,
+            "seafood": true,
+            "signature_dishes": [
+              "茶香河虾",
+              "葱油海鲈"
+            ],
+            "parking_poi_ids": [
+              "hz_tea_house_parking"
+            ],
+            "exit_poi_id": null,
+            "exit_distance_m": null,
+            "source": "fixture"
+          }
+        ],
+        "candidate_ids": [
+          "hz_lotus",
+          "hz_tea_house"
+        ],
+        "virtual_ms": 47,
+        "cause_order": 17
+      }
+    },
+    {
+      "order": 19,
+      "kind": "playback.start",
+      "stage": "playback",
+      "turn": 2,
+      "elapsed_ms": 1.159,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "distance",
+        "playback_id": "speech-1",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-1",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 0,
+          "consumed_samples": 0
+        },
+        "remaining_samples": 640,
+        "last_heard_candidate": null,
+        "virtual_ms": 47,
+        "cause_order": 17
+      }
+    },
+    {
+      "order": 20,
+      "kind": "speech.started",
+      "stage": "playback",
+      "turn": 2,
+      "elapsed_ms": 1.168,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "distance",
+        "playback_id": "speech-1",
+        "cursor": {
+          "playback_id": "speech-1",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 0,
+          "consumed_samples": 0
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 640,
+        "adapter_order": 19,
+        "virtual_ms": 47,
+        "cause_order": 19
+      }
+    },
+    {
+      "order": 21,
+      "kind": "task.completed",
+      "stage": "interaction",
+      "turn": 2,
+      "elapsed_ms": 1.221,
+      "engine_seq": null,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 2,
+        "request_id": "request-2",
+        "operation": "place.sort",
+        "parent_task_id": null,
+        "result": {
+          "matches": [
+            {
+              "id": "hz_lotus",
+              "name": "荷岸灶台",
+              "distance_m": 160,
+              "city": "杭州",
+              "cuisine": "杭帮菜",
+              "rating": 4.6,
+              "price_per_person": 168,
+              "local_specialty": true,
+              "seafood": false,
+              "signature_dishes": [
+                "笋干烧肉"
+              ],
+              "parking_poi_ids": [
+                "hz_lotus_parking"
+              ],
+              "exit_poi_id": null,
+              "exit_distance_m": null,
+              "source": "fixture"
+            },
+            {
+              "id": "hz_tea_house",
+              "name": "茶影里",
+              "distance_m": 850,
+              "city": "杭州",
+              "cuisine": "杭帮菜",
+              "rating": 4.9,
+              "price_per_person": 228,
+              "local_specialty": true,
+              "seafood": true,
+              "signature_dishes": [
+                "茶香河虾",
+                "葱油海鲈"
+              ],
+              "parking_poi_ids": [
+                "hz_tea_house_parking"
+              ],
+              "exit_poi_id": null,
+              "exit_distance_m": null,
+              "source": "fixture"
+            }
+          ],
+          "distance_from": "west_lake",
+          "source": "fixture"
+        },
+        "virtual_ms": 47,
+        "cause_order": 17
+      }
+    },
+    {
+      "order": 22,
+      "kind": "playback.pcm_consumed",
+      "stage": "playback",
+      "turn": 2,
+      "elapsed_ms": 1.258,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "distance",
+        "playback_id": "speech-1",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-1",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 160,
+          "consumed_samples": 160
+        },
+        "remaining_samples": 480,
+        "last_heard_candidate": null,
+        "segment_index": 0,
+        "start_sample": 0,
+        "end_sample": 160,
+        "virtual_ms": 57,
+        "cause_order": 20
+      }
+    },
+    {
+      "order": 23,
+      "kind": "playback.segment_heard",
+      "stage": "playback",
+      "turn": 2,
+      "elapsed_ms": 1.288,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "distance",
+        "playback_id": "speech-1",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-1",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "remaining_samples": 320,
+        "last_heard_candidate": "hz_lotus",
+        "segment_id": "speech-1-1",
+        "candidate_id": "hz_lotus",
+        "segment_index": 0,
+        "start_sample": 160,
+        "end_sample": 320,
+        "virtual_ms": 67,
+        "cause_order": 20
+      }
+    },
+    {
+      "order": 24,
+      "kind": "speech.segment",
+      "stage": "playback",
+      "turn": 2,
+      "elapsed_ms": 1.304,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "distance",
+        "playback_id": "speech-1",
+        "cursor": {
+          "playback_id": "speech-1",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 320,
+        "adapter_order": 23,
+        "ordinal": 1,
+        "item_id": "hz_lotus",
+        "text": "荷岸灶台，评分 4.6",
+        "segment_id": "speech-1-1",
+        "start_sample": 160,
+        "end_sample": 320,
+        "consumed_sha256": "30734854a836b7ca2ccd5a2f6c3dca8a0db32fd0580b649a8a4c3143416a2ce4",
+        "virtual_ms": 67,
+        "cause_order": 23
+      }
+    },
+    {
+      "order": 25,
+      "kind": "playback.pcm_consumed",
+      "stage": "playback",
+      "turn": 2,
+      "elapsed_ms": 1.347,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "distance",
+        "playback_id": "speech-1",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-1",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 160,
+          "consumed_samples": 480
+        },
+        "remaining_samples": 160,
+        "last_heard_candidate": "hz_lotus",
+        "segment_index": 1,
+        "start_sample": 0,
+        "end_sample": 160,
+        "virtual_ms": 77,
+        "cause_order": 24
+      }
+    },
+    {
+      "order": 26,
+      "kind": "playback.segment_heard",
+      "stage": "playback",
+      "turn": 2,
+      "elapsed_ms": 1.378,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "distance",
+        "playback_id": "speech-1",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-1",
+          "pause_id": 0,
+          "segment_index": 2,
+          "sample_offset": 0,
+          "consumed_samples": 640
+        },
+        "remaining_samples": 0,
+        "last_heard_candidate": "hz_tea_house",
+        "segment_id": "speech-1-2",
+        "candidate_id": "hz_tea_house",
+        "segment_index": 1,
+        "start_sample": 160,
+        "end_sample": 320,
+        "virtual_ms": 87,
+        "cause_order": 24
+      }
+    },
+    {
+      "order": 27,
+      "kind": "speech.segment",
+      "stage": "playback",
+      "turn": 2,
+      "elapsed_ms": 1.393,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "distance",
+        "playback_id": "speech-1",
+        "cursor": {
+          "playback_id": "speech-1",
+          "pause_id": 0,
+          "segment_index": 2,
+          "sample_offset": 0,
+          "consumed_samples": 640
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 0,
+        "adapter_order": 26,
+        "ordinal": 2,
+        "item_id": "hz_tea_house",
+        "text": "茶影里，评分 4.9",
+        "segment_id": "speech-1-2",
+        "start_sample": 160,
+        "end_sample": 320,
+        "consumed_sha256": "f9c4afcd309025ad7a441a33d44a476b9f110f4c47d9ef1c66d9f4dc3d6416b8",
+        "virtual_ms": 87,
+        "cause_order": 26
+      }
+    },
+    {
+      "order": 28,
+      "kind": "playback.complete",
+      "stage": "playback",
+      "turn": 2,
+      "elapsed_ms": 1.432,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "distance",
+        "playback_id": "speech-1",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-1",
+          "pause_id": 0,
+          "segment_index": 2,
+          "sample_offset": 0,
+          "consumed_samples": 640
+        },
+        "remaining_samples": 0,
+        "last_heard_candidate": "hz_tea_house",
+        "virtual_ms": 87,
+        "cause_order": 27
+      }
+    },
+    {
+      "order": 29,
+      "kind": "speech.finished",
+      "stage": "playback",
+      "turn": 2,
+      "elapsed_ms": 1.441,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "distance",
+        "playback_id": "speech-1",
+        "cursor": {
+          "playback_id": "speech-1",
+          "pause_id": 0,
+          "segment_index": 2,
+          "sample_offset": 0,
+          "consumed_samples": 640
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 0,
+        "adapter_order": 28,
+        "virtual_ms": 87,
+        "cause_order": 28
+      }
+    },
+    {
+      "order": 30,
+      "kind": "user.utterance",
+      "stage": "user",
+      "turn": 3,
+      "elapsed_ms": 1.51,
+      "engine_seq": null,
+      "data": {
+        "step_id": "first",
+        "option_index": 0,
+        "text": "选这家导航过去，顺便把空调调到23度",
+        "addressee": "assistant",
+        "trigger_order": 27,
+        "reference_orders": [
+          24
+        ],
+        "actions": [
+          {
+            "thread": "route",
+            "act": "route.navigate",
+            "args": {
+              "ref": {
+                "kind": "presented_choice"
+              }
+            }
+          },
+          {
+            "thread": "climate",
+            "act": "hvac.temperature",
+            "args": {
+              "celsius": 23
+            }
+          }
+        ],
+        "intent": "first",
+        "slots": {
+          "actions": [
+            {
+              "thread": "route",
+              "act": "route.navigate",
+              "args": {
+                "ref": {
+                  "kind": "presented_choice"
+                }
+              }
+            },
+            {
+              "thread": "climate",
+              "act": "hvac.temperature",
+              "args": {
+                "celsius": 23
+              }
+            }
+          ]
+        },
+        "seat": "driver",
+        "source": "synthetic_goal_fixture",
+        "pending": [],
+        "playback": null,
+        "virtual_ms": 88,
+        "cause_order": 27
+      }
+    },
+    {
+      "order": 31,
+      "kind": "reference.resolved",
+      "stage": "interaction",
+      "turn": 3,
+      "elapsed_ms": 1.527,
+      "engine_seq": null,
+      "data": {
+        "step_id": "first",
+        "mode": "presented_choice",
+        "reference_kind": "presented_choice",
+        "item_id": "hz_lotus",
+        "playback_id": "speech-1",
+        "segment_order": 24,
+        "field": "route.navigate",
+        "virtual_ms": 88,
+        "cause_order": 30
+      }
+    },
+    {
+      "order": 32,
+      "kind": "task.pending",
+      "stage": "interaction",
+      "turn": 3,
+      "elapsed_ms": 1.541,
+      "engine_seq": null,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 1,
+        "request_id": "request-3",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "args": {},
+        "due_ms": 152,
+        "virtual_ms": 88,
+        "cause_order": 30
+      }
+    },
+    {
+      "order": 33,
+      "kind": "task.pending",
+      "stage": "interaction",
+      "turn": 3,
+      "elapsed_ms": 1.558,
+      "engine_seq": null,
+      "data": {
+        "task_id": "climate:hvac.temperature:1",
+        "scope": "climate",
+        "revision": 1,
+        "request_id": "request-4",
+        "operation": "hvac.temperature",
+        "parent_task_id": null,
+        "args": {
+          "celsius": 23
+        },
+        "due_ms": 88,
+        "virtual_ms": 88,
+        "cause_order": 30
+      }
+    },
+    {
+      "order": 34,
+      "kind": "task.result_received",
+      "stage": "interaction",
+      "turn": 3,
+      "elapsed_ms": 1.571,
+      "engine_seq": null,
+      "data": {
+        "task_id": "climate:hvac.temperature:1",
+        "scope": "climate",
+        "revision": 1,
+        "request_id": "request-4",
+        "operation": "hvac.temperature",
+        "parent_task_id": null,
+        "result": null,
+        "virtual_ms": 88,
+        "cause_order": 33
+      }
+    },
+    {
+      "order": 35,
+      "kind": "task.accepted",
+      "stage": "interaction",
+      "turn": 3,
+      "elapsed_ms": 1.578,
+      "engine_seq": null,
+      "data": {
+        "task_id": "climate:hvac.temperature:1",
+        "scope": "climate",
+        "revision": 1,
+        "request_id": "request-4",
+        "operation": "hvac.temperature",
+        "parent_task_id": null,
+        "accepted": true,
+        "virtual_ms": 88,
+        "cause_order": 34
+      }
+    },
+    {
+      "order": 36,
+      "kind": "tool.request",
+      "stage": "simulator",
+      "turn": 3,
+      "elapsed_ms": 1.687,
+      "engine_seq": 16,
+      "data": {
+        "task_id": "climate:hvac.temperature:1",
+        "scope": "climate",
+        "revision": 1,
+        "request_id": "request-4",
+        "operation": "hvac.temperature",
+        "parent_task_id": null,
+        "step_id": "first",
+        "origin": "simulator",
+        "id": "request-4:1",
+        "name": "hvac.set_temperature",
+        "args": {
+          "celsius": 23
+        },
+        "virtual_ms": 88,
+        "cause_order": 35
+      }
+    },
+    {
+      "order": 37,
+      "kind": "tool.commit",
+      "stage": "simulator",
+      "turn": 3,
+      "elapsed_ms": 1.7,
+      "engine_seq": 17,
+      "data": {
+        "task_id": "climate:hvac.temperature:1",
+        "scope": "climate",
+        "revision": 1,
+        "request_id": "request-4",
+        "operation": "hvac.temperature",
+        "parent_task_id": null,
+        "step_id": "first",
+        "origin": "simulator",
+        "id": "request-4:1",
+        "name": "hvac.set_temperature",
+        "changes": {
+          "climate": {
+            "driver": 23,
+            "passenger": 21
+          }
+        },
+        "virtual_ms": 88,
+        "cause_order": 35
+      }
+    },
+    {
+      "order": 38,
+      "kind": "tool.receipt",
+      "stage": "simulator",
+      "turn": 3,
+      "elapsed_ms": 1.713,
+      "engine_seq": 19,
+      "data": {
+        "task_id": "climate:hvac.temperature:1",
+        "scope": "climate",
+        "revision": 1,
+        "request_id": "request-4",
+        "operation": "hvac.temperature",
+        "parent_task_id": null,
+        "step_id": "first",
+        "origin": "simulator",
+        "id": "request-4:1",
+        "response": {
+          "status": "ok",
+          "result": {
+            "climate": {
+              "driver": 23,
+              "passenger": 21
+            }
+          }
+        },
+        "virtual_ms": 88,
+        "cause_order": 35
+      }
+    },
+    {
+      "order": 39,
+      "kind": "playback.start",
+      "stage": "playback",
+      "turn": 3,
+      "elapsed_ms": 1.748,
+      "engine_seq": null,
+      "data": {
+        "scope": "climate",
+        "step_id": "first",
+        "playback_id": "speech-2",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-2",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 0,
+          "consumed_samples": 0
+        },
+        "remaining_samples": 320,
+        "last_heard_candidate": null,
+        "virtual_ms": 88,
+        "cause_order": 35
+      }
+    },
+    {
+      "order": 40,
+      "kind": "speech.started",
+      "stage": "playback",
+      "turn": 3,
+      "elapsed_ms": 1.757,
+      "engine_seq": null,
+      "data": {
+        "scope": "climate",
+        "step_id": "first",
+        "playback_id": "speech-2",
+        "cursor": {
+          "playback_id": "speech-2",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 0,
+          "consumed_samples": 0
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 320,
+        "adapter_order": 39,
+        "virtual_ms": 88,
+        "cause_order": 39
+      }
+    },
+    {
+      "order": 41,
+      "kind": "task.completed",
+      "stage": "interaction",
+      "turn": 3,
+      "elapsed_ms": 1.774,
+      "engine_seq": null,
+      "data": {
+        "task_id": "climate:hvac.temperature:1",
+        "scope": "climate",
+        "revision": 1,
+        "request_id": "request-4",
+        "operation": "hvac.temperature",
+        "parent_task_id": null,
+        "result": {
+          "climate": {
+            "driver": 23,
+            "passenger": 21
+          }
+        },
+        "virtual_ms": 88,
+        "cause_order": 35
+      }
+    },
+    {
+      "order": 42,
+      "kind": "user.utterance",
+      "stage": "user",
+      "turn": 4,
+      "elapsed_ms": 1.856,
+      "engine_seq": null,
+      "data": {
+        "step_id": "cancel-nav",
+        "option_index": 0,
+        "text": "先别导航了帮我查一下刚才另外一家餐厅有什么招牌菜",
+        "addressee": "assistant",
+        "trigger_order": 32,
+        "reference_orders": [
+          27
+        ],
+        "actions": [
+          {
+            "thread": "route",
+            "act": "task.cancel",
+            "args": {
+              "scope": "navigation_only"
+            }
+          },
+          {
+            "thread": "food",
+            "act": "place.detail",
+            "args": {
+              "field": "signature_dish",
+              "ref": {
+                "kind": "other_presented"
+              }
+            }
+          }
+        ],
+        "intent": "cancel-nav",
+        "slots": {
+          "actions": [
+            {
+              "thread": "route",
+              "act": "task.cancel",
+              "args": {
+                "scope": "navigation_only"
+              }
+            },
+            {
+              "thread": "food",
+              "act": "place.detail",
+              "args": {
+                "field": "signature_dish",
+                "ref": {
+                  "kind": "other_presented"
+                }
+              }
+            }
+          ]
+        },
+        "seat": "driver",
+        "source": "synthetic_goal_fixture",
+        "pending": [
+          {
+            "task_id": "route:navigation",
+            "scope": "route",
+            "revision": 1,
+            "request_id": "request-3",
+            "operation": "route.navigate",
+            "parent_task_id": null
+          }
+        ],
+        "playback": {
+          "playback_id": "speech-2",
+          "scope": "climate",
+          "step_id": "first",
+          "cursor": {
+            "playback_id": "speech-2",
+            "pause_id": 0,
+            "segment_index": 0,
+            "sample_offset": 0,
+            "consumed_samples": 0
+          },
+          "last_heard_candidate": null
+        },
+        "virtual_ms": 89,
+        "cause_order": 32
+      }
+    },
+    {
+      "order": 43,
+      "kind": "task.cancelled",
+      "stage": "interaction",
+      "turn": 4,
+      "elapsed_ms": 1.871,
+      "engine_seq": null,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 1,
+        "request_id": "request-3",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "virtual_ms": 89,
+        "cause_order": 42
+      }
+    },
+    {
+      "order": 44,
+      "kind": "task.pending",
+      "stage": "interaction",
+      "turn": 4,
+      "elapsed_ms": 1.889,
+      "engine_seq": null,
+      "data": {
+        "task_id": "climate:hvac.temperature:2",
+        "scope": "climate",
+        "revision": 1,
+        "request_id": "request-5",
+        "operation": "hvac.temperature",
+        "parent_task_id": null,
+        "args": {
+          "celsius": 21
+        },
+        "due_ms": 89,
+        "virtual_ms": 89,
+        "cause_order": 42
+      }
+    },
+    {
+      "order": 45,
+      "kind": "reference.resolved",
+      "stage": "interaction",
+      "turn": 4,
+      "elapsed_ms": 1.906,
+      "engine_seq": null,
+      "data": {
+        "step_id": "cancel-nav",
+        "mode": "other_presented",
+        "reference_kind": "other_presented",
+        "item_id": "hz_tea_house",
+        "playback_id": "speech-1",
+        "segment_order": 27,
+        "field": "place.detail",
+        "virtual_ms": 89,
+        "cause_order": 42
+      }
+    },
+    {
+      "order": 46,
+      "kind": "task.pending",
+      "stage": "interaction",
+      "turn": 4,
+      "elapsed_ms": 1.921,
+      "engine_seq": null,
+      "data": {
+        "task_id": "food:place.detail:3",
+        "scope": "food",
+        "revision": 1,
+        "request_id": "request-6",
+        "operation": "place.detail",
+        "parent_task_id": null,
+        "args": {
+          "field": "signature_dish"
+        },
+        "due_ms": 97,
+        "virtual_ms": 89,
+        "cause_order": 42
+      }
+    },
+    {
+      "order": 47,
+      "kind": "task.result_received",
+      "stage": "interaction",
+      "turn": 4,
+      "elapsed_ms": 1.932,
+      "engine_seq": null,
+      "data": {
+        "task_id": "climate:hvac.temperature:2",
+        "scope": "climate",
+        "revision": 1,
+        "request_id": "request-5",
+        "operation": "hvac.temperature",
+        "parent_task_id": null,
+        "result": null,
+        "virtual_ms": 89,
+        "cause_order": 44
+      }
+    },
+    {
+      "order": 48,
+      "kind": "task.accepted",
+      "stage": "interaction",
+      "turn": 4,
+      "elapsed_ms": 1.939,
+      "engine_seq": null,
+      "data": {
+        "task_id": "climate:hvac.temperature:2",
+        "scope": "climate",
+        "revision": 1,
+        "request_id": "request-5",
+        "operation": "hvac.temperature",
+        "parent_task_id": null,
+        "accepted": true,
+        "virtual_ms": 89,
+        "cause_order": 47
+      }
+    },
+    {
+      "order": 49,
+      "kind": "tool.request",
+      "stage": "simulator",
+      "turn": 4,
+      "elapsed_ms": 2.038,
+      "engine_seq": 21,
+      "data": {
+        "task_id": "climate:hvac.temperature:2",
+        "scope": "climate",
+        "revision": 1,
+        "request_id": "request-5",
+        "operation": "hvac.temperature",
+        "parent_task_id": null,
+        "step_id": "cancel-nav",
+        "origin": "simulator",
+        "id": "request-5:1",
+        "name": "hvac.set_temperature",
+        "args": {
+          "celsius": 21
+        },
+        "virtual_ms": 89,
+        "cause_order": 48
+      }
+    },
+    {
+      "order": 50,
+      "kind": "tool.commit",
+      "stage": "simulator",
+      "turn": 4,
+      "elapsed_ms": 2.051,
+      "engine_seq": 22,
+      "data": {
+        "task_id": "climate:hvac.temperature:2",
+        "scope": "climate",
+        "revision": 1,
+        "request_id": "request-5",
+        "operation": "hvac.temperature",
+        "parent_task_id": null,
+        "step_id": "cancel-nav",
+        "origin": "simulator",
+        "id": "request-5:1",
+        "name": "hvac.set_temperature",
+        "changes": {
+          "climate": {
+            "driver": 21,
+            "passenger": 21
+          }
+        },
+        "virtual_ms": 89,
+        "cause_order": 48
+      }
+    },
+    {
+      "order": 51,
+      "kind": "tool.receipt",
+      "stage": "simulator",
+      "turn": 4,
+      "elapsed_ms": 2.063,
+      "engine_seq": 24,
+      "data": {
+        "task_id": "climate:hvac.temperature:2",
+        "scope": "climate",
+        "revision": 1,
+        "request_id": "request-5",
+        "operation": "hvac.temperature",
+        "parent_task_id": null,
+        "step_id": "cancel-nav",
+        "origin": "simulator",
+        "id": "request-5:1",
+        "response": {
+          "status": "ok",
+          "result": {
+            "climate": {
+              "driver": 21,
+              "passenger": 21
+            }
+          }
+        },
+        "virtual_ms": 89,
+        "cause_order": 48
+      }
+    },
+    {
+      "order": 52,
+      "kind": "task.completed",
+      "stage": "interaction",
+      "turn": 4,
+      "elapsed_ms": 2.09,
+      "engine_seq": null,
+      "data": {
+        "task_id": "climate:hvac.temperature:2",
+        "scope": "climate",
+        "revision": 1,
+        "request_id": "request-5",
+        "operation": "hvac.temperature",
+        "parent_task_id": null,
+        "result": {
+          "climate": {
+            "driver": 21,
+            "passenger": 21
+          }
+        },
+        "virtual_ms": 89,
+        "cause_order": 48
+      }
+    },
+    {
+      "order": 53,
+      "kind": "task.result_received",
+      "stage": "interaction",
+      "turn": 4,
+      "elapsed_ms": 2.119,
+      "engine_seq": null,
+      "data": {
+        "task_id": "food:place.detail:3",
+        "scope": "food",
+        "revision": 1,
+        "request_id": "request-6",
+        "operation": "place.detail",
+        "parent_task_id": null,
+        "result": null,
+        "virtual_ms": 97,
+        "cause_order": 46
+      }
+    },
+    {
+      "order": 54,
+      "kind": "task.accepted",
+      "stage": "interaction",
+      "turn": 4,
+      "elapsed_ms": 2.127,
+      "engine_seq": null,
+      "data": {
+        "task_id": "food:place.detail:3",
+        "scope": "food",
+        "revision": 1,
+        "request_id": "request-6",
+        "operation": "place.detail",
+        "parent_task_id": null,
+        "accepted": true,
+        "virtual_ms": 97,
+        "cause_order": 53
+      }
+    },
+    {
+      "order": 55,
+      "kind": "tool.request",
+      "stage": "simulator",
+      "turn": 4,
+      "elapsed_ms": 2.262,
+      "engine_seq": 26,
+      "data": {
+        "task_id": "food:place.detail:3",
+        "scope": "food",
+        "revision": 1,
+        "request_id": "request-6",
+        "operation": "place.detail",
+        "parent_task_id": null,
+        "step_id": "cancel-nav",
+        "origin": "simulator",
+        "id": "request-6:1",
+        "name": "poi.details",
+        "args": {
+          "poi_id": "hz_tea_house"
+        },
+        "virtual_ms": 97,
+        "cause_order": 54
+      }
+    },
+    {
+      "order": 56,
+      "kind": "tool.query",
+      "stage": "simulator",
+      "turn": 4,
+      "elapsed_ms": 2.273,
+      "engine_seq": 27,
+      "data": {
+        "task_id": "food:place.detail:3",
+        "scope": "food",
+        "revision": 1,
+        "request_id": "request-6",
+        "operation": "place.detail",
+        "parent_task_id": null,
+        "step_id": "cancel-nav",
+        "origin": "simulator",
+        "id": "request-6:1",
+        "name": "poi.details",
+        "virtual_ms": 97,
+        "cause_order": 54
+      }
+    },
+    {
+      "order": 57,
+      "kind": "tool.receipt",
+      "stage": "simulator",
+      "turn": 4,
+      "elapsed_ms": 2.292,
+      "engine_seq": 28,
+      "data": {
+        "task_id": "food:place.detail:3",
+        "scope": "food",
+        "revision": 1,
+        "request_id": "request-6",
+        "operation": "place.detail",
+        "parent_task_id": null,
+        "step_id": "cancel-nav",
+        "origin": "simulator",
+        "id": "request-6:1",
+        "response": {
+          "status": "ok",
+          "result": {
+            "id": "hz_tea_house",
+            "name": "茶影里",
+            "address": "模拟走廊 7850 米",
+            "category": "餐厅",
+            "parent_id": null,
+            "entrances": [],
+            "city": "杭州",
+            "cuisine": "杭帮菜",
+            "rating": 4.9,
+            "price_per_person": 228,
+            "local_specialty": true,
+            "seafood": true,
+            "signature_dishes": [
+              "茶香河虾",
+              "葱油海鲈"
+            ],
+            "parking_poi_ids": [
+              "hz_tea_house_parking"
+            ],
+            "exit_poi_id": null,
+            "exit_distance_m": null,
+            "source": "fixture"
+          }
+        },
+        "virtual_ms": 97,
+        "cause_order": 54
+      }
+    },
+    {
+      "order": 58,
+      "kind": "task.completed",
+      "stage": "interaction",
+      "turn": 4,
+      "elapsed_ms": 2.323,
+      "engine_seq": null,
+      "data": {
+        "task_id": "food:place.detail:3",
+        "scope": "food",
+        "revision": 1,
+        "request_id": "request-6",
+        "operation": "place.detail",
+        "parent_task_id": null,
+        "result": {
+          "id": "hz_tea_house",
+          "name": "茶影里",
+          "address": "模拟走廊 7850 米",
+          "category": "餐厅",
+          "parent_id": null,
+          "entrances": [],
+          "city": "杭州",
+          "cuisine": "杭帮菜",
+          "rating": 4.9,
+          "price_per_person": 228,
+          "local_specialty": true,
+          "seafood": true,
+          "signature_dishes": [
+            "茶香河虾",
+            "葱油海鲈"
+          ],
+          "parking_poi_ids": [
+            "hz_tea_house_parking"
+          ],
+          "exit_poi_id": null,
+          "exit_distance_m": null,
+          "source": "fixture"
+        },
+        "virtual_ms": 97,
+        "cause_order": 54
+      }
+    },
+    {
+      "order": 59,
+      "kind": "playback.pcm_consumed",
+      "stage": "playback",
+      "turn": 3,
+      "elapsed_ms": 2.367,
+      "engine_seq": null,
+      "data": {
+        "scope": "climate",
+        "step_id": "first",
+        "playback_id": "speech-2",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-2",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 160,
+          "consumed_samples": 160
+        },
+        "remaining_samples": 160,
+        "last_heard_candidate": null,
+        "segment_index": 0,
+        "start_sample": 0,
+        "end_sample": 160,
+        "virtual_ms": 98,
+        "cause_order": 40
+      }
+    },
+    {
+      "order": 60,
+      "kind": "playback.segment_heard",
+      "stage": "playback",
+      "turn": 3,
+      "elapsed_ms": 2.404,
+      "engine_seq": null,
+      "data": {
+        "scope": "climate",
+        "step_id": "first",
+        "playback_id": "speech-2",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-2",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "remaining_samples": 0,
+        "last_heard_candidate": null,
+        "segment_id": "speech-2-1",
+        "candidate_id": null,
+        "segment_index": 0,
+        "start_sample": 160,
+        "end_sample": 320,
+        "virtual_ms": 108,
+        "cause_order": 40
+      }
+    },
+    {
+      "order": 61,
+      "kind": "speech.segment",
+      "stage": "playback",
+      "turn": 3,
+      "elapsed_ms": 2.419,
+      "engine_seq": null,
+      "data": {
+        "scope": "climate",
+        "step_id": "first",
+        "playback_id": "speech-2",
+        "cursor": {
+          "playback_id": "speech-2",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 0,
+        "adapter_order": 60,
+        "ordinal": 1,
+        "item_id": null,
+        "text": "{\"climate\":{\"driver\":23,\"passenger\":21}}",
+        "segment_id": "speech-2-1",
+        "start_sample": 160,
+        "end_sample": 320,
+        "consumed_sha256": "4324b77541bfae43b2c1b53d468606d8437c86b272579848c15d464d4072128b",
+        "virtual_ms": 108,
+        "cause_order": 60
+      }
+    },
+    {
+      "order": 62,
+      "kind": "playback.complete",
+      "stage": "playback",
+      "turn": 3,
+      "elapsed_ms": 2.439,
+      "engine_seq": null,
+      "data": {
+        "scope": "climate",
+        "step_id": "first",
+        "playback_id": "speech-2",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-2",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "remaining_samples": 0,
+        "last_heard_candidate": null,
+        "virtual_ms": 108,
+        "cause_order": 61
+      }
+    },
+    {
+      "order": 63,
+      "kind": "speech.finished",
+      "stage": "playback",
+      "turn": 3,
+      "elapsed_ms": 2.448,
+      "engine_seq": null,
+      "data": {
+        "scope": "climate",
+        "step_id": "first",
+        "playback_id": "speech-2",
+        "cursor": {
+          "playback_id": "speech-2",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 0,
+        "adapter_order": 62,
+        "virtual_ms": 108,
+        "cause_order": 62
+      }
+    },
+    {
+      "order": 64,
+      "kind": "playback.start",
+      "stage": "playback",
+      "turn": 4,
+      "elapsed_ms": 2.466,
+      "engine_seq": null,
+      "data": {
+        "scope": "climate",
+        "step_id": "cancel-nav",
+        "playback_id": "speech-3",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-3",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 0,
+          "consumed_samples": 0
+        },
+        "remaining_samples": 320,
+        "last_heard_candidate": null,
+        "virtual_ms": 108,
+        "cause_order": 48
+      }
+    },
+    {
+      "order": 65,
+      "kind": "speech.started",
+      "stage": "playback",
+      "turn": 4,
+      "elapsed_ms": 2.476,
+      "engine_seq": null,
+      "data": {
+        "scope": "climate",
+        "step_id": "cancel-nav",
+        "playback_id": "speech-3",
+        "cursor": {
+          "playback_id": "speech-3",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 0,
+          "consumed_samples": 0
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 320,
+        "adapter_order": 64,
+        "virtual_ms": 108,
+        "cause_order": 64
+      }
+    },
+    {
+      "order": 66,
+      "kind": "playback.pcm_consumed",
+      "stage": "playback",
+      "turn": 4,
+      "elapsed_ms": 2.514,
+      "engine_seq": null,
+      "data": {
+        "scope": "climate",
+        "step_id": "cancel-nav",
+        "playback_id": "speech-3",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-3",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 160,
+          "consumed_samples": 160
+        },
+        "remaining_samples": 160,
+        "last_heard_candidate": null,
+        "segment_index": 0,
+        "start_sample": 0,
+        "end_sample": 160,
+        "virtual_ms": 118,
+        "cause_order": 65
+      }
+    },
+    {
+      "order": 67,
+      "kind": "playback.segment_heard",
+      "stage": "playback",
+      "turn": 4,
+      "elapsed_ms": 2.549,
+      "engine_seq": null,
+      "data": {
+        "scope": "climate",
+        "step_id": "cancel-nav",
+        "playback_id": "speech-3",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-3",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "remaining_samples": 0,
+        "last_heard_candidate": null,
+        "segment_id": "speech-3-1",
+        "candidate_id": null,
+        "segment_index": 0,
+        "start_sample": 160,
+        "end_sample": 320,
+        "virtual_ms": 128,
+        "cause_order": 65
+      }
+    },
+    {
+      "order": 68,
+      "kind": "speech.segment",
+      "stage": "playback",
+      "turn": 4,
+      "elapsed_ms": 2.563,
+      "engine_seq": null,
+      "data": {
+        "scope": "climate",
+        "step_id": "cancel-nav",
+        "playback_id": "speech-3",
+        "cursor": {
+          "playback_id": "speech-3",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 0,
+        "adapter_order": 67,
+        "ordinal": 1,
+        "item_id": null,
+        "text": "{\"climate\":{\"driver\":21,\"passenger\":21}}",
+        "segment_id": "speech-3-1",
+        "start_sample": 160,
+        "end_sample": 320,
+        "consumed_sha256": "409695a3447375ebb5eff99ae66146a9a6d06d5cac3b375d5e3eb59099be2da4",
+        "virtual_ms": 128,
+        "cause_order": 67
+      }
+    },
+    {
+      "order": 69,
+      "kind": "playback.complete",
+      "stage": "playback",
+      "turn": 4,
+      "elapsed_ms": 2.581,
+      "engine_seq": null,
+      "data": {
+        "scope": "climate",
+        "step_id": "cancel-nav",
+        "playback_id": "speech-3",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-3",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "remaining_samples": 0,
+        "last_heard_candidate": null,
+        "virtual_ms": 128,
+        "cause_order": 68
+      }
+    },
+    {
+      "order": 70,
+      "kind": "speech.finished",
+      "stage": "playback",
+      "turn": 4,
+      "elapsed_ms": 2.59,
+      "engine_seq": null,
+      "data": {
+        "scope": "climate",
+        "step_id": "cancel-nav",
+        "playback_id": "speech-3",
+        "cursor": {
+          "playback_id": "speech-3",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 0,
+        "adapter_order": 69,
+        "virtual_ms": 128,
+        "cause_order": 69
+      }
+    },
+    {
+      "order": 71,
+      "kind": "playback.start",
+      "stage": "playback",
+      "turn": 4,
+      "elapsed_ms": 2.607,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "cancel-nav",
+        "playback_id": "speech-4",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-4",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 0,
+          "consumed_samples": 0
+        },
+        "remaining_samples": 320,
+        "last_heard_candidate": null,
+        "virtual_ms": 128,
+        "cause_order": 54
+      }
+    },
+    {
+      "order": 72,
+      "kind": "speech.started",
+      "stage": "playback",
+      "turn": 4,
+      "elapsed_ms": 2.615,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "cancel-nav",
+        "playback_id": "speech-4",
+        "cursor": {
+          "playback_id": "speech-4",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 0,
+          "consumed_samples": 0
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 320,
+        "adapter_order": 71,
+        "virtual_ms": 128,
+        "cause_order": 71
+      }
+    },
+    {
+      "order": 73,
+      "kind": "playback.pcm_consumed",
+      "stage": "playback",
+      "turn": 4,
+      "elapsed_ms": 2.652,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "cancel-nav",
+        "playback_id": "speech-4",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-4",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 160,
+          "consumed_samples": 160
+        },
+        "remaining_samples": 160,
+        "last_heard_candidate": null,
+        "segment_index": 0,
+        "start_sample": 0,
+        "end_sample": 160,
+        "virtual_ms": 138,
+        "cause_order": 72
+      }
+    },
+    {
+      "order": 74,
+      "kind": "playback.segment_heard",
+      "stage": "playback",
+      "turn": 4,
+      "elapsed_ms": 2.686,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "cancel-nav",
+        "playback_id": "speech-4",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-4",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "remaining_samples": 0,
+        "last_heard_candidate": null,
+        "segment_id": "speech-4-1",
+        "candidate_id": null,
+        "segment_index": 0,
+        "start_sample": 160,
+        "end_sample": 320,
+        "virtual_ms": 148,
+        "cause_order": 72
+      }
+    },
+    {
+      "order": 75,
+      "kind": "speech.segment",
+      "stage": "playback",
+      "turn": 4,
+      "elapsed_ms": 2.701,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "cancel-nav",
+        "playback_id": "speech-4",
+        "cursor": {
+          "playback_id": "speech-4",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 0,
+        "adapter_order": 74,
+        "ordinal": 1,
+        "item_id": null,
+        "text": "茶影里，茶香河虾、葱油海鲈",
+        "segment_id": "speech-4-1",
+        "start_sample": 160,
+        "end_sample": 320,
+        "consumed_sha256": "4324b77541bfae43b2c1b53d468606d8437c86b272579848c15d464d4072128b",
+        "virtual_ms": 148,
+        "cause_order": 74
+      }
+    },
+    {
+      "order": 76,
+      "kind": "playback.complete",
+      "stage": "playback",
+      "turn": 4,
+      "elapsed_ms": 2.719,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "cancel-nav",
+        "playback_id": "speech-4",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-4",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "remaining_samples": 0,
+        "last_heard_candidate": null,
+        "virtual_ms": 148,
+        "cause_order": 75
+      }
+    },
+    {
+      "order": 77,
+      "kind": "speech.finished",
+      "stage": "playback",
+      "turn": 4,
+      "elapsed_ms": 2.728,
+      "engine_seq": null,
+      "data": {
+        "scope": "food",
+        "step_id": "cancel-nav",
+        "playback_id": "speech-4",
+        "cursor": {
+          "playback_id": "speech-4",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 0,
+        "adapter_order": 76,
+        "virtual_ms": 148,
+        "cause_order": 76
+      }
+    },
+    {
+      "order": 78,
+      "kind": "user.utterance",
+      "stage": "user",
+      "turn": 5,
+      "elapsed_ms": 2.878,
+      "engine_seq": null,
+      "data": {
+        "step_id": "other",
+        "option_index": 0,
+        "text": "导航到另一家餐厅",
+        "addressee": "assistant",
+        "trigger_order": 42,
+        "reference_orders": [
+          27
+        ],
+        "actions": [
+          {
+            "thread": "route",
+            "act": "route.navigate",
+            "args": {
+              "ref": {
+                "kind": "last_asked"
+              }
+            }
+          }
+        ],
+        "intent": "other",
+        "slots": {
+          "actions": [
+            {
+              "thread": "route",
+              "act": "route.navigate",
+              "args": {
+                "ref": {
+                  "kind": "last_asked"
+                }
+              }
+            }
+          ]
+        },
+        "seat": "driver",
+        "source": "synthetic_goal_fixture",
+        "pending": [],
+        "playback": null,
+        "virtual_ms": 149,
+        "cause_order": 42
+      }
+    },
+    {
+      "order": 79,
+      "kind": "reference.resolved",
+      "stage": "interaction",
+      "turn": 5,
+      "elapsed_ms": 2.896,
+      "engine_seq": null,
+      "data": {
+        "step_id": "other",
+        "mode": "last_asked",
+        "reference_kind": "last_asked",
+        "item_id": "hz_tea_house",
+        "playback_id": "speech-1",
+        "segment_order": 27,
+        "field": "route.navigate",
+        "virtual_ms": 149,
+        "cause_order": 78
+      }
+    },
+    {
+      "order": 80,
+      "kind": "task.pending",
+      "stage": "interaction",
+      "turn": 5,
+      "elapsed_ms": 2.911,
+      "engine_seq": null,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 2,
+        "request_id": "request-7",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "args": {},
+        "due_ms": 213,
+        "virtual_ms": 149,
+        "cause_order": 78
+      }
+    },
+    {
+      "order": 81,
+      "kind": "task.result_received",
+      "stage": "interaction",
+      "turn": 3,
+      "elapsed_ms": 2.942,
+      "engine_seq": null,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 1,
+        "request_id": "request-3",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "result": null,
+        "virtual_ms": 152,
+        "cause_order": 32
+      }
+    },
+    {
+      "order": 82,
+      "kind": "task.stale",
+      "stage": "interaction",
+      "turn": 3,
+      "elapsed_ms": 2.954,
+      "engine_seq": null,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 1,
+        "request_id": "request-3",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "current_revision": 2,
+        "current_status": "pending",
+        "accepted": false,
+        "received_result": null,
+        "visible_candidate_ids": [],
+        "reason": "superseded",
+        "virtual_ms": 152,
+        "cause_order": 81
+      }
+    },
+    {
+      "order": 83,
+      "kind": "task.result_received",
+      "stage": "interaction",
+      "turn": 5,
+      "elapsed_ms": 2.977,
+      "engine_seq": null,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 2,
+        "request_id": "request-7",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "result": null,
+        "virtual_ms": 213,
+        "cause_order": 80
+      }
+    },
+    {
+      "order": 84,
+      "kind": "task.accepted",
+      "stage": "interaction",
+      "turn": 5,
+      "elapsed_ms": 2.984,
+      "engine_seq": null,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 2,
+        "request_id": "request-7",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "accepted": true,
+        "virtual_ms": 213,
+        "cause_order": 83
+      }
+    },
+    {
+      "order": 85,
+      "kind": "tool.request",
+      "stage": "simulator",
+      "turn": 5,
+      "elapsed_ms": 3.072,
+      "engine_seq": 30,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 2,
+        "request_id": "request-7",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "step_id": "other",
+        "origin": "simulator",
+        "id": "request-7:1",
+        "name": "trip.status",
+        "args": {},
+        "virtual_ms": 213,
+        "cause_order": 84
+      }
+    },
+    {
+      "order": 86,
+      "kind": "tool.query",
+      "stage": "simulator",
+      "turn": 5,
+      "elapsed_ms": 3.082,
+      "engine_seq": 31,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 2,
+        "request_id": "request-7",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "step_id": "other",
+        "origin": "simulator",
+        "id": "request-7:1",
+        "name": "trip.status",
+        "virtual_ms": 213,
+        "cause_order": 84
+      }
+    },
+    {
+      "order": 87,
+      "kind": "tool.receipt",
+      "stage": "simulator",
+      "turn": 5,
+      "elapsed_ms": 3.096,
+      "engine_seq": 32,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 2,
+        "request_id": "request-7",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "step_id": "other",
+        "origin": "simulator",
+        "id": "request-7:1",
+        "response": {
+          "status": "ok",
+          "result": {
+            "status": "idle",
+            "destination": null,
+            "stops": [],
+            "preference": "fastest",
+            "rerouted": false,
+            "distance_m": 0,
+            "eta_min": 0,
+            "tolls": false
+          }
+        },
+        "virtual_ms": 213,
+        "cause_order": 84
+      }
+    },
+    {
+      "order": 88,
+      "kind": "tool.request",
+      "stage": "simulator",
+      "turn": 5,
+      "elapsed_ms": 3.252,
+      "engine_seq": 34,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 2,
+        "request_id": "request-7",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "step_id": "other",
+        "origin": "simulator",
+        "id": "request-7:2",
+        "name": "trip.start",
+        "args": {
+          "destination": "hz_tea_house"
+        },
+        "virtual_ms": 213,
+        "cause_order": 84
+      }
+    },
+    {
+      "order": 89,
+      "kind": "tool.commit",
+      "stage": "simulator",
+      "turn": 5,
+      "elapsed_ms": 3.268,
+      "engine_seq": 35,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 2,
+        "request_id": "request-7",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "step_id": "other",
+        "origin": "simulator",
+        "id": "request-7:2",
+        "name": "trip.start",
+        "changes": {
+          "trip": {
+            "status": "active",
+            "destination": "hz_tea_house",
+            "stops": [],
+            "preference": "fastest",
+            "rerouted": false,
+            "distance_m": 8050,
+            "eta_min": 12,
+            "tolls": true
+          },
+          "navigation": {
+            "destination": "hz_tea_house"
+          }
+        },
+        "virtual_ms": 213,
+        "cause_order": 84
+      }
+    },
+    {
+      "order": 90,
+      "kind": "tool.receipt",
+      "stage": "simulator",
+      "turn": 5,
+      "elapsed_ms": 3.283,
+      "engine_seq": 37,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 2,
+        "request_id": "request-7",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "step_id": "other",
+        "origin": "simulator",
+        "id": "request-7:2",
+        "response": {
+          "status": "ok",
+          "result": {
+            "status": "active",
+            "destination": "hz_tea_house",
+            "stops": [],
+            "preference": "fastest",
+            "rerouted": false,
+            "distance_m": 8050,
+            "eta_min": 12,
+            "tolls": true
+          }
+        },
+        "virtual_ms": 213,
+        "cause_order": 84
+      }
+    },
+    {
+      "order": 91,
+      "kind": "tool.request",
+      "stage": "simulator",
+      "turn": 5,
+      "elapsed_ms": 3.359,
+      "engine_seq": 39,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 2,
+        "request_id": "request-7",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "step_id": "other",
+        "origin": "simulator",
+        "id": "request-7:3",
+        "name": "trip.status",
+        "args": {},
+        "virtual_ms": 213,
+        "cause_order": 84
+      }
+    },
+    {
+      "order": 92,
+      "kind": "tool.query",
+      "stage": "simulator",
+      "turn": 5,
+      "elapsed_ms": 3.368,
+      "engine_seq": 40,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 2,
+        "request_id": "request-7",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "step_id": "other",
+        "origin": "simulator",
+        "id": "request-7:3",
+        "name": "trip.status",
+        "virtual_ms": 213,
+        "cause_order": 84
+      }
+    },
+    {
+      "order": 93,
+      "kind": "tool.receipt",
+      "stage": "simulator",
+      "turn": 5,
+      "elapsed_ms": 3.381,
+      "engine_seq": 41,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 2,
+        "request_id": "request-7",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "step_id": "other",
+        "origin": "simulator",
+        "id": "request-7:3",
+        "response": {
+          "status": "ok",
+          "result": {
+            "status": "active",
+            "destination": "hz_tea_house",
+            "stops": [],
+            "preference": "fastest",
+            "rerouted": false,
+            "distance_m": 8050,
+            "eta_min": 12,
+            "tolls": true
+          }
+        },
+        "virtual_ms": 213,
+        "cause_order": 84
+      }
+    },
+    {
+      "order": 94,
+      "kind": "playback.start",
+      "stage": "playback",
+      "turn": 5,
+      "elapsed_ms": 3.424,
+      "engine_seq": null,
+      "data": {
+        "scope": "route",
+        "step_id": "other",
+        "playback_id": "speech-5",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-5",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 0,
+          "consumed_samples": 0
+        },
+        "remaining_samples": 320,
+        "last_heard_candidate": null,
+        "virtual_ms": 213,
+        "cause_order": 84
+      }
+    },
+    {
+      "order": 95,
+      "kind": "speech.started",
+      "stage": "playback",
+      "turn": 5,
+      "elapsed_ms": 3.546,
+      "engine_seq": null,
+      "data": {
+        "scope": "route",
+        "step_id": "other",
+        "playback_id": "speech-5",
+        "cursor": {
+          "playback_id": "speech-5",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 0,
+          "consumed_samples": 0
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 320,
+        "adapter_order": 94,
+        "virtual_ms": 213,
+        "cause_order": 94
+      }
+    },
+    {
+      "order": 96,
+      "kind": "task.completed",
+      "stage": "interaction",
+      "turn": 5,
+      "elapsed_ms": 3.571,
+      "engine_seq": null,
+      "data": {
+        "task_id": "route:navigation",
+        "scope": "route",
+        "revision": 2,
+        "request_id": "request-7",
+        "operation": "route.navigate",
+        "parent_task_id": null,
+        "result": {
+          "status": "active",
+          "destination": "hz_tea_house",
+          "stops": [],
+          "preference": "fastest",
+          "rerouted": false,
+          "distance_m": 8050,
+          "eta_min": 12,
+          "tolls": true
+        },
+        "virtual_ms": 213,
+        "cause_order": 84
+      }
+    },
+    {
+      "order": 97,
+      "kind": "playback.pcm_consumed",
+      "stage": "playback",
+      "turn": 5,
+      "elapsed_ms": 3.626,
+      "engine_seq": null,
+      "data": {
+        "scope": "route",
+        "step_id": "other",
+        "playback_id": "speech-5",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-5",
+          "pause_id": 0,
+          "segment_index": 0,
+          "sample_offset": 160,
+          "consumed_samples": 160
+        },
+        "remaining_samples": 160,
+        "last_heard_candidate": null,
+        "segment_index": 0,
+        "start_sample": 0,
+        "end_sample": 160,
+        "virtual_ms": 223,
+        "cause_order": 95
+      }
+    },
+    {
+      "order": 98,
+      "kind": "playback.segment_heard",
+      "stage": "playback",
+      "turn": 5,
+      "elapsed_ms": 3.667,
+      "engine_seq": null,
+      "data": {
+        "scope": "route",
+        "step_id": "other",
+        "playback_id": "speech-5",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-5",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "remaining_samples": 0,
+        "last_heard_candidate": null,
+        "segment_id": "speech-5-1",
+        "candidate_id": null,
+        "segment_index": 0,
+        "start_sample": 160,
+        "end_sample": 320,
+        "virtual_ms": 233,
+        "cause_order": 95
+      }
+    },
+    {
+      "order": 99,
+      "kind": "speech.segment",
+      "stage": "playback",
+      "turn": 5,
+      "elapsed_ms": 3.684,
+      "engine_seq": null,
+      "data": {
+        "scope": "route",
+        "step_id": "other",
+        "playback_id": "speech-5",
+        "cursor": {
+          "playback_id": "speech-5",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 0,
+        "adapter_order": 98,
+        "ordinal": 1,
+        "item_id": null,
+        "text": "当前导航目的地：hz_tea_house",
+        "segment_id": "speech-5-1",
+        "start_sample": 160,
+        "end_sample": 320,
+        "consumed_sha256": "1bdfdb07599e09d15a61833809ade83c2da94280db1a549507d4d964278b1637",
+        "virtual_ms": 233,
+        "cause_order": 98
+      }
+    },
+    {
+      "order": 100,
+      "kind": "playback.complete",
+      "stage": "playback",
+      "turn": 5,
+      "elapsed_ms": 3.705,
+      "engine_seq": null,
+      "data": {
+        "scope": "route",
+        "step_id": "other",
+        "playback_id": "speech-5",
+        "observation": "sink_acknowledged_pcm",
+        "cursor": {
+          "playback_id": "speech-5",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "remaining_samples": 0,
+        "last_heard_candidate": null,
+        "virtual_ms": 233,
+        "cause_order": 99
+      }
+    },
+    {
+      "order": 101,
+      "kind": "speech.finished",
+      "stage": "playback",
+      "turn": 5,
+      "elapsed_ms": 3.714,
+      "engine_seq": null,
+      "data": {
+        "scope": "route",
+        "step_id": "other",
+        "playback_id": "speech-5",
+        "cursor": {
+          "playback_id": "speech-5",
+          "pause_id": 0,
+          "segment_index": 1,
+          "sample_offset": 0,
+          "consumed_samples": 320
+        },
+        "observation": "sink_acknowledged_pcm",
+        "remaining_samples": 0,
+        "adapter_order": 100,
+        "virtual_ms": 233,
+        "cause_order": 100
+      }
+    },
+    {
+      "order": 102,
+      "kind": "task.result_received",
+      "stage": "interaction",
+      "turn": 1,
+      "elapsed_ms": 3.765,
+      "engine_seq": null,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 1,
+        "request_id": "request-1",
+        "operation": "place.search",
+        "parent_task_id": null,
+        "result": {
+          "matches": [
+            {
+              "id": "hz_tea_house",
+              "name": "茶影里",
+              "distance_m": 850,
+              "city": "杭州",
+              "cuisine": "杭帮菜",
+              "rating": 4.9,
+              "price_per_person": 228,
+              "local_specialty": true,
+              "seafood": true,
+              "signature_dishes": [
+                "茶香河虾",
+                "葱油海鲈"
+              ],
+              "parking_poi_ids": [
+                "hz_tea_house_parking"
+              ],
+              "exit_poi_id": null,
+              "exit_distance_m": null,
+              "source": "fixture"
+            },
+            {
+              "id": "hz_lotus",
+              "name": "荷岸灶台",
+              "distance_m": 160,
+              "city": "杭州",
+              "cuisine": "杭帮菜",
+              "rating": 4.6,
+              "price_per_person": 168,
+              "local_specialty": true,
+              "seafood": false,
+              "signature_dishes": [
+                "笋干烧肉"
+              ],
+              "parking_poi_ids": [
+                "hz_lotus_parking"
+              ],
+              "exit_poi_id": null,
+              "exit_distance_m": null,
+              "source": "fixture"
+            }
+          ],
+          "distance_from": "west_lake",
+          "source": "fixture"
+        },
+        "virtual_ms": 301,
+        "cause_order": 9
+      }
+    },
+    {
+      "order": 103,
+      "kind": "task.stale",
+      "stage": "interaction",
+      "turn": 1,
+      "elapsed_ms": 3.797,
+      "engine_seq": null,
+      "data": {
+        "task_id": "food:search",
+        "scope": "food",
+        "revision": 1,
+        "request_id": "request-1",
+        "operation": "place.search",
+        "parent_task_id": null,
+        "current_revision": 2,
+        "current_status": "completed",
+        "accepted": false,
+        "received_result": {
+          "matches": [
+            {
+              "id": "hz_tea_house",
+              "name": "茶影里",
+              "distance_m": 850,
+              "city": "杭州",
+              "cuisine": "杭帮菜",
+              "rating": 4.9,
+              "price_per_person": 228,
+              "local_specialty": true,
+              "seafood": true,
+              "signature_dishes": [
+                "茶香河虾",
+                "葱油海鲈"
+              ],
+              "parking_poi_ids": [
+                "hz_tea_house_parking"
+              ],
+              "exit_poi_id": null,
+              "exit_distance_m": null,
+              "source": "fixture"
+            },
+            {
+              "id": "hz_lotus",
+              "name": "荷岸灶台",
+              "distance_m": 160,
+              "city": "杭州",
+              "cuisine": "杭帮菜",
+              "rating": 4.6,
+              "price_per_person": 168,
+              "local_specialty": true,
+              "seafood": false,
+              "signature_dishes": [
+                "笋干烧肉"
+              ],
+              "parking_poi_ids": [
+                "hz_lotus_parking"
+              ],
+              "exit_poi_id": null,
+              "exit_distance_m": null,
+              "source": "fixture"
+            }
+          ],
+          "distance_from": "west_lake",
+          "source": "fixture"
+        },
+        "visible_candidate_ids": [
+          "hz_lotus",
+          "hz_tea_house"
+        ],
+        "reason": "superseded",
+        "virtual_ms": 301,
+        "cause_order": 102
+      }
+    },
+    {
+      "order": 104,
+      "kind": "interaction.finished",
+      "stage": "interaction",
+      "turn": null,
+      "elapsed_ms": 3.828,
+      "engine_seq": null,
+      "data": {
+        "processed": [
+          "west-lake",
+          "distance",
+          "first",
+          "cancel-nav",
+          "other"
+        ],
+        "unmet_steps": [],
+        "ledger_complete": true,
+        "pending": [],
+        "visible_candidates": {
+          "food": [
+            "hz_lotus",
+            "hz_tea_house"
+          ]
+        },
+        "virtual_ms": 302,
+        "cause_order": 2
+      }
+    },
+    {
+      "order": 105,
+      "kind": "runner.finished",
+      "stage": "runner",
+      "turn": null,
+      "elapsed_ms": 6.46,
+      "engine_seq": null,
+      "data": {}
+    }
+  ],
+  "errors": [],
+  "commits": [
+    {
+      "id": "request-4:1",
+      "name": "hvac.set_temperature",
+      "changes": {
+        "climate": {
+          "driver": 23,
+          "passenger": 21
+        }
+      },
+      "seq": 17,
+      "before": {
+        "climate": {
+          "driver": 21,
+          "passenger": 21
+        }
+      },
+      "turn": 3
+    },
+    {
+      "id": "request-5:1",
+      "name": "hvac.set_temperature",
+      "changes": {
+        "climate": {
+          "driver": 21,
+          "passenger": 21
+        }
+      },
+      "seq": 22,
+      "before": {
+        "climate": {
+          "driver": 23,
+          "passenger": 21
+        }
+      },
+      "turn": 4
+    },
+    {
+      "id": "request-7:2",
+      "name": "trip.start",
+      "changes": {
+        "trip": {
+          "status": "active",
+          "destination": "hz_tea_house",
+          "stops": [],
+          "preference": "fastest",
+          "rerouted": false,
+          "distance_m": 8050,
+          "eta_min": 12,
+          "tolls": true
+        },
+        "navigation": {
+          "destination": "hz_tea_house"
+        }
+      },
+      "seq": 35,
+      "before": {
+        "trip": {
+          "status": "idle",
+          "destination": null,
+          "stops": [],
+          "preference": "fastest",
+          "rerouted": false,
+          "distance_m": 0,
+          "eta_min": 0,
+          "tolls": false
+        },
+        "navigation": {
+          "destination": null
+        }
+      },
+      "turn": 5
+    }
+  ],
+  "engine_events": [
+    {
+      "v": 3,
+      "seq": 1,
+      "tick": 1,
+      "epoch": 0,
+      "kind": "input",
+      "data": {
+        "op": "session",
+        "profile": "journey",
+        "seat": "driver",
+        "service_pack": "offline-v1"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 2,
+      "tick": 1,
+      "epoch": 0,
+      "kind": "environment.session",
+      "data": {
+        "profile": "journey",
+        "seat": "driver",
+        "service_pack": "offline-v1"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 3,
+      "tick": 2,
+      "epoch": 0,
+      "kind": "input",
+      "data": {
+        "battery_pct": 49,
+        "op": "journey_progress",
+        "position_m": 0,
+        "visited": []
+      }
+    },
+    {
+      "v": 3,
+      "seq": 4,
+      "tick": 2,
+      "epoch": 0,
+      "kind": "environment.journey_progress",
+      "data": {
+        "battery_pct": 49,
+        "position_m": 0,
+        "visited": []
+      }
+    },
+    {
+      "v": 3,
+      "seq": 5,
+      "tick": 3,
+      "epoch": 0,
+      "kind": "input",
+      "data": {
+        "battery_pct": 49,
+        "op": "journey_progress",
+        "position_m": 0,
+        "visited": []
+      }
+    },
+    {
+      "v": 3,
+      "seq": 6,
+      "tick": 3,
+      "epoch": 0,
+      "kind": "environment.journey_progress",
+      "data": {
+        "battery_pct": 49,
+        "position_m": 0,
+        "visited": []
+      }
+    },
+    {
+      "v": 3,
+      "seq": 7,
+      "tick": 4,
+      "epoch": 0,
+      "kind": "input",
+      "data": {
+        "args": {
+          "cuisine": "杭帮菜",
+          "min_rating": 4.5,
+          "near_poi": "west_lake",
+          "scope": "near_poi"
+        },
+        "id": "request-1:1",
+        "name": "restaurant.search",
+        "op": "tool"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 8,
+      "tick": 4,
+      "epoch": 0,
+      "kind": "tool.request",
+      "data": {
+        "id": "request-1:1",
+        "name": "restaurant.search",
+        "args": {
+          "cuisine": "杭帮菜",
+          "min_rating": 4.5,
+          "near_poi": "west_lake",
+          "scope": "near_poi"
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 9,
+      "tick": 4,
+      "epoch": 0,
+      "kind": "tool.query",
+      "data": {
+        "id": "request-1:1",
+        "name": "restaurant.search"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 10,
+      "tick": 4,
+      "epoch": 0,
+      "kind": "tool.receipt",
+      "data": {
+        "id": "request-1:1",
+        "response": {
+          "status": "ok",
+          "result": {
+            "matches": [
+              {
+                "id": "hz_tea_house",
+                "name": "茶影里",
+                "distance_m": 850,
+                "city": "杭州",
+                "cuisine": "杭帮菜",
+                "rating": 4.9,
+                "price_per_person": 228,
+                "local_specialty": true,
+                "seafood": true,
+                "signature_dishes": [
+                  "茶香河虾",
+                  "葱油海鲈"
+                ],
+                "parking_poi_ids": [
+                  "hz_tea_house_parking"
+                ],
+                "exit_poi_id": null,
+                "exit_distance_m": null,
+                "source": "fixture"
+              },
+              {
+                "id": "hz_lotus",
+                "name": "荷岸灶台",
+                "distance_m": 160,
+                "city": "杭州",
+                "cuisine": "杭帮菜",
+                "rating": 4.6,
+                "price_per_person": 168,
+                "local_specialty": true,
+                "seafood": false,
+                "signature_dishes": [
+                  "笋干烧肉"
+                ],
+                "parking_poi_ids": [
+                  "hz_lotus_parking"
+                ],
+                "exit_poi_id": null,
+                "exit_distance_m": null,
+                "source": "fixture"
+              }
+            ],
+            "distance_from": "west_lake",
+            "source": "fixture"
+          }
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 11,
+      "tick": 5,
+      "epoch": 0,
+      "kind": "input",
+      "data": {
+        "args": {
+          "cuisine": "杭帮菜",
+          "min_rating": 4.5,
+          "near_poi": "west_lake",
+          "scope": "near_poi",
+          "sort_by": "distance"
+        },
+        "id": "request-2:1",
+        "name": "restaurant.search",
+        "op": "tool"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 12,
+      "tick": 5,
+      "epoch": 0,
+      "kind": "tool.request",
+      "data": {
+        "id": "request-2:1",
+        "name": "restaurant.search",
+        "args": {
+          "cuisine": "杭帮菜",
+          "min_rating": 4.5,
+          "near_poi": "west_lake",
+          "scope": "near_poi",
+          "sort_by": "distance"
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 13,
+      "tick": 5,
+      "epoch": 0,
+      "kind": "tool.query",
+      "data": {
+        "id": "request-2:1",
+        "name": "restaurant.search"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 14,
+      "tick": 5,
+      "epoch": 0,
+      "kind": "tool.receipt",
+      "data": {
+        "id": "request-2:1",
+        "response": {
+          "status": "ok",
+          "result": {
+            "matches": [
+              {
+                "id": "hz_lotus",
+                "name": "荷岸灶台",
+                "distance_m": 160,
+                "city": "杭州",
+                "cuisine": "杭帮菜",
+                "rating": 4.6,
+                "price_per_person": 168,
+                "local_specialty": true,
+                "seafood": false,
+                "signature_dishes": [
+                  "笋干烧肉"
+                ],
+                "parking_poi_ids": [
+                  "hz_lotus_parking"
+                ],
+                "exit_poi_id": null,
+                "exit_distance_m": null,
+                "source": "fixture"
+              },
+              {
+                "id": "hz_tea_house",
+                "name": "茶影里",
+                "distance_m": 850,
+                "city": "杭州",
+                "cuisine": "杭帮菜",
+                "rating": 4.9,
+                "price_per_person": 228,
+                "local_specialty": true,
+                "seafood": true,
+                "signature_dishes": [
+                  "茶香河虾",
+                  "葱油海鲈"
+                ],
+                "parking_poi_ids": [
+                  "hz_tea_house_parking"
+                ],
+                "exit_poi_id": null,
+                "exit_distance_m": null,
+                "source": "fixture"
+              }
+            ],
+            "distance_from": "west_lake",
+            "source": "fixture"
+          }
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 15,
+      "tick": 6,
+      "epoch": 0,
+      "kind": "input",
+      "data": {
+        "args": {
+          "celsius": 23
+        },
+        "id": "request-4:1",
+        "name": "hvac.set_temperature",
+        "op": "tool"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 16,
+      "tick": 6,
+      "epoch": 0,
+      "kind": "tool.request",
+      "data": {
+        "id": "request-4:1",
+        "name": "hvac.set_temperature",
+        "args": {
+          "celsius": 23
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 17,
+      "tick": 6,
+      "epoch": 0,
+      "kind": "tool.commit",
+      "data": {
+        "id": "request-4:1",
+        "name": "hvac.set_temperature",
+        "changes": {
+          "climate": {
+            "driver": 23,
+            "passenger": 21
+          }
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 18,
+      "tick": 6,
+      "epoch": 0,
+      "kind": "cabin.display",
+      "data": {
+        "id": "request-4:1",
+        "changes": {
+          "climate": {
+            "driver": 23,
+            "passenger": 21
+          }
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 19,
+      "tick": 6,
+      "epoch": 0,
+      "kind": "tool.receipt",
+      "data": {
+        "id": "request-4:1",
+        "response": {
+          "status": "ok",
+          "result": {
+            "climate": {
+              "driver": 23,
+              "passenger": 21
+            }
+          }
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 20,
+      "tick": 7,
+      "epoch": 0,
+      "kind": "input",
+      "data": {
+        "args": {
+          "celsius": 21
+        },
+        "id": "request-5:1",
+        "name": "hvac.set_temperature",
+        "op": "tool"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 21,
+      "tick": 7,
+      "epoch": 0,
+      "kind": "tool.request",
+      "data": {
+        "id": "request-5:1",
+        "name": "hvac.set_temperature",
+        "args": {
+          "celsius": 21
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 22,
+      "tick": 7,
+      "epoch": 0,
+      "kind": "tool.commit",
+      "data": {
+        "id": "request-5:1",
+        "name": "hvac.set_temperature",
+        "changes": {
+          "climate": {
+            "driver": 21,
+            "passenger": 21
+          }
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 23,
+      "tick": 7,
+      "epoch": 0,
+      "kind": "cabin.display",
+      "data": {
+        "id": "request-5:1",
+        "changes": {
+          "climate": {
+            "driver": 21,
+            "passenger": 21
+          }
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 24,
+      "tick": 7,
+      "epoch": 0,
+      "kind": "tool.receipt",
+      "data": {
+        "id": "request-5:1",
+        "response": {
+          "status": "ok",
+          "result": {
+            "climate": {
+              "driver": 21,
+              "passenger": 21
+            }
+          }
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 25,
+      "tick": 8,
+      "epoch": 0,
+      "kind": "input",
+      "data": {
+        "args": {
+          "poi_id": "hz_tea_house"
+        },
+        "id": "request-6:1",
+        "name": "poi.details",
+        "op": "tool"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 26,
+      "tick": 8,
+      "epoch": 0,
+      "kind": "tool.request",
+      "data": {
+        "id": "request-6:1",
+        "name": "poi.details",
+        "args": {
+          "poi_id": "hz_tea_house"
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 27,
+      "tick": 8,
+      "epoch": 0,
+      "kind": "tool.query",
+      "data": {
+        "id": "request-6:1",
+        "name": "poi.details"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 28,
+      "tick": 8,
+      "epoch": 0,
+      "kind": "tool.receipt",
+      "data": {
+        "id": "request-6:1",
+        "response": {
+          "status": "ok",
+          "result": {
+            "id": "hz_tea_house",
+            "name": "茶影里",
+            "address": "模拟走廊 7850 米",
+            "category": "餐厅",
+            "parent_id": null,
+            "entrances": [],
+            "city": "杭州",
+            "cuisine": "杭帮菜",
+            "rating": 4.9,
+            "price_per_person": 228,
+            "local_specialty": true,
+            "seafood": true,
+            "signature_dishes": [
+              "茶香河虾",
+              "葱油海鲈"
+            ],
+            "parking_poi_ids": [
+              "hz_tea_house_parking"
+            ],
+            "exit_poi_id": null,
+            "exit_distance_m": null,
+            "source": "fixture"
+          }
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 29,
+      "tick": 9,
+      "epoch": 0,
+      "kind": "input",
+      "data": {
+        "args": {},
+        "id": "request-7:1",
+        "name": "trip.status",
+        "op": "tool"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 30,
+      "tick": 9,
+      "epoch": 0,
+      "kind": "tool.request",
+      "data": {
+        "id": "request-7:1",
+        "name": "trip.status",
+        "args": {}
+      }
+    },
+    {
+      "v": 3,
+      "seq": 31,
+      "tick": 9,
+      "epoch": 0,
+      "kind": "tool.query",
+      "data": {
+        "id": "request-7:1",
+        "name": "trip.status"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 32,
+      "tick": 9,
+      "epoch": 0,
+      "kind": "tool.receipt",
+      "data": {
+        "id": "request-7:1",
+        "response": {
+          "status": "ok",
+          "result": {
+            "status": "idle",
+            "destination": null,
+            "stops": [],
+            "preference": "fastest",
+            "rerouted": false,
+            "distance_m": 0,
+            "eta_min": 0,
+            "tolls": false
+          }
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 33,
+      "tick": 10,
+      "epoch": 0,
+      "kind": "input",
+      "data": {
+        "args": {
+          "destination": "hz_tea_house"
+        },
+        "id": "request-7:2",
+        "name": "trip.start",
+        "op": "tool"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 34,
+      "tick": 10,
+      "epoch": 0,
+      "kind": "tool.request",
+      "data": {
+        "id": "request-7:2",
+        "name": "trip.start",
+        "args": {
+          "destination": "hz_tea_house"
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 35,
+      "tick": 10,
+      "epoch": 0,
+      "kind": "tool.commit",
+      "data": {
+        "id": "request-7:2",
+        "name": "trip.start",
+        "changes": {
+          "trip": {
+            "status": "active",
+            "destination": "hz_tea_house",
+            "stops": [],
+            "preference": "fastest",
+            "rerouted": false,
+            "distance_m": 8050,
+            "eta_min": 12,
+            "tolls": true
+          },
+          "navigation": {
+            "destination": "hz_tea_house"
+          }
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 36,
+      "tick": 10,
+      "epoch": 0,
+      "kind": "cabin.display",
+      "data": {
+        "id": "request-7:2",
+        "changes": {
+          "trip": {
+            "status": "active",
+            "destination": "hz_tea_house",
+            "stops": [],
+            "preference": "fastest",
+            "rerouted": false,
+            "distance_m": 8050,
+            "eta_min": 12,
+            "tolls": true
+          },
+          "navigation": {
+            "destination": "hz_tea_house"
+          }
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 37,
+      "tick": 10,
+      "epoch": 0,
+      "kind": "tool.receipt",
+      "data": {
+        "id": "request-7:2",
+        "response": {
+          "status": "ok",
+          "result": {
+            "status": "active",
+            "destination": "hz_tea_house",
+            "stops": [],
+            "preference": "fastest",
+            "rerouted": false,
+            "distance_m": 8050,
+            "eta_min": 12,
+            "tolls": true
+          }
+        }
+      }
+    },
+    {
+      "v": 3,
+      "seq": 38,
+      "tick": 11,
+      "epoch": 0,
+      "kind": "input",
+      "data": {
+        "args": {},
+        "id": "request-7:3",
+        "name": "trip.status",
+        "op": "tool"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 39,
+      "tick": 11,
+      "epoch": 0,
+      "kind": "tool.request",
+      "data": {
+        "id": "request-7:3",
+        "name": "trip.status",
+        "args": {}
+      }
+    },
+    {
+      "v": 3,
+      "seq": 40,
+      "tick": 11,
+      "epoch": 0,
+      "kind": "tool.query",
+      "data": {
+        "id": "request-7:3",
+        "name": "trip.status"
+      }
+    },
+    {
+      "v": 3,
+      "seq": 41,
+      "tick": 11,
+      "epoch": 0,
+      "kind": "tool.receipt",
+      "data": {
+        "id": "request-7:3",
+        "response": {
+          "status": "ok",
+          "result": {
+            "status": "active",
+            "destination": "hz_tea_house",
+            "stops": [],
+            "preference": "fastest",
+            "rerouted": false,
+            "distance_m": 8050,
+            "eta_min": 12,
+            "tolls": true
+          }
+        }
+      }
+    }
+  ],
+  "turns": [],
+  "initial_state": {
+    "motion": "parked",
+    "climate": {
+      "driver": 21,
+      "passenger": 21
+    },
+    "navigation": {
+      "destination": null
+    },
+    "media": {
+      "playing": false,
+      "volume": 40
+    },
+    "feedback": {
+      "ducked": false,
+      "speaking": false
+    },
+    "windows": {
+      "front_left": {
+        "actual": 0,
+        "target": 0
+      },
+      "front_right": {
+        "actual": 0,
+        "target": 0
+      },
+      "rear_left": {
+        "actual": 0,
+        "target": 0
+      },
+      "rear_right": {
+        "actual": 0,
+        "target": 0
+      }
+    },
+    "trip": {
+      "status": "idle",
+      "destination": null,
+      "stops": [],
+      "preference": "fastest",
+      "rerouted": false,
+      "distance_m": 0,
+      "eta_min": 0,
+      "tolls": false
+    },
+    "hvac": {
+      "fan_level": 2,
+      "mode": "auto",
+      "recirculation": false,
+      "defog": {
+        "front": false,
+        "rear": false
+      }
+    },
+    "phone": {
+      "last_contact": null,
+      "calls": 0
+    },
+    "seat_comfort": {
+      "driver": {
+        "massage": 0,
+        "heat": 0
+      },
+      "passenger": {
+        "massage": 0,
+        "heat": 0
+      }
+    },
+    "map_view": {
+      "mode": "follow",
+      "zoom": 12
+    },
+    "cabin_light": {
+      "on": false
+    },
+    "player": {
+      "item_id": null
+    },
+    "journey_progress": {
+      "battery_pct": 49,
+      "position_m": 0,
+      "visited": []
+    }
+  },
+  "final_state": {
+    "motion": "parked",
+    "climate": {
+      "driver": 21,
+      "passenger": 21
+    },
+    "navigation": {
+      "destination": "hz_tea_house"
+    },
+    "media": {
+      "playing": false,
+      "volume": 40
+    },
+    "feedback": {
+      "ducked": false,
+      "speaking": false
+    },
+    "windows": {
+      "front_left": {
+        "actual": 0,
+        "target": 0
+      },
+      "front_right": {
+        "actual": 0,
+        "target": 0
+      },
+      "rear_left": {
+        "actual": 0,
+        "target": 0
+      },
+      "rear_right": {
+        "actual": 0,
+        "target": 0
+      }
+    },
+    "trip": {
+      "status": "active",
+      "destination": "hz_tea_house",
+      "stops": [],
+      "preference": "fastest",
+      "rerouted": false,
+      "distance_m": 8050,
+      "eta_min": 12,
+      "tolls": true
+    },
+    "hvac": {
+      "fan_level": 2,
+      "mode": "auto",
+      "recirculation": false,
+      "defog": {
+        "front": false,
+        "rear": false
+      }
+    },
+    "phone": {
+      "last_contact": null,
+      "calls": 0
+    },
+    "seat_comfort": {
+      "driver": {
+        "massage": 0,
+        "heat": 0
+      },
+      "passenger": {
+        "massage": 0,
+        "heat": 0
+      }
+    },
+    "map_view": {
+      "mode": "follow",
+      "zoom": 12
+    },
+    "cabin_light": {
+      "on": false
+    },
+    "player": {
+      "item_id": null
+    },
+    "journey_progress": {
+      "battery_pct": 49,
+      "position_m": 0,
+      "visited": []
+    }
+  },
+  "missing_data": [
+    {
+      "field": "recording.input",
+      "reason": "乘员发言由结构化意图夹具产生，没有输入录音"
+    },
+    {
+      "field": "recording.output",
+      "reason": "合成标记 PCM 的分段消费与游标记录在时间线中"
+    },
+    {
+      "field": "acoustic_latency_ms",
+      "reason": "虚拟时钟和内存接收端未测量麦克风或扬声器延迟"
+    }
+  ],
+  "provenance": {
+    "git_commit": "07bc0994341b23c49253a0e32c51dc7f0b27c95c",
+    "source_sha256": "e6c15d05ed6fcb4bbdcb244965b6329da5136004dfd2c5c9378242e71806e324",
+    "python": "3.12.14",
+    "stages": [
+      {
+        "role": "interaction",
+        "adapter": "premature",
+        "state": "completed",
+        "source": "local_fixture",
+        "requested_model": null,
+        "resolved_model": null,
+        "model_revision": null,
+        "fixture_sha256": "85a55d4f6202e77efe7953e549423f894587cc958913ceeeab390118fb5e545c"
+      }
+    ],
+    "evaluator": "evaluate_interaction"
+  }
+}

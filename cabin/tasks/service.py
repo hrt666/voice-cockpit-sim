@@ -11,6 +11,7 @@ from ..journey.runner import drive_journey
 from .schema import (EFFECTS, ENDINGS, EXAMPLES, OBSERVATIONS, OPERATORS, PHASES, POLICIES,
                      WEATHER, WRITES, choice, read_script, string, validate)
 from .scoring import evaluate_task, record_reads
+from .variants import withdraw_budget
 from .world import TaskWorld
 
 PRESETS = {"outdoors": "先推荐户外", "indoors": "先推荐室内", "ask-first": "先问偏好",
@@ -45,9 +46,10 @@ def catalog():
     examples = [read_script(path) for path in EXAMPLES.glob("*.json")]
     # Keep the original default and group numbered interaction cases in ascending order.
     examples.sort(key=lambda script: (script["id"] != "weekend-open", "interaction" in script, script["id"]))
-    return {"examples": examples, "interaction": {"windows": WINDOWS, "addressees": ADDRESSEES,
-                                                  "kinds": KINDS, "assistants": ASSISTANTS,
-                                                  "option_requirements": OPTION_REQUIREMENTS, "media_items": media_items()},
+    return {"examples": examples, "variants": [withdraw_budget()],
+            "interaction": {"windows": WINDOWS, "addressees": ADDRESSEES,
+                            "kinds": KINDS, "assistants": ASSISTANTS,
+                            "option_requirements": OPTION_REQUIREMENTS, "media_items": media_items()},
             "assistant_presets": PRESETS, "default_persona": DEFAULT_PERSONA,
             "observations": OBSERVATIONS, "operators": OPERATORS, "effects": EFFECTS,
             "policies": POLICIES, "phases": PHASES, "endings": {**ENDINGS, "completed": "交互任务完成"}, "writes": WRITES, "weather": WEATHER}

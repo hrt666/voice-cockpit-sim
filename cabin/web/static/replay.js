@@ -1,4 +1,4 @@
-import {displayValue, metricNames, reportSides, sourceName, statusName} from './replay-model.js';
+import {displayValue, metricNames, reportSides, sourceName, stateDiff, statusName} from './replay-model.js';
 import {isInteraction} from './interaction-replay.js';
 
 const byId = id => document.getElementById(id);
@@ -10,12 +10,14 @@ const make = (tag, text, className) => {
 };
 const entries = new Map(), localAudio = [];
 let sides = [], turn = 1, point = null, revision = 0, imported = 0;
+let suiteId = '';
 const clocks = {minute: '模拟分钟', virtual: '交互虚拟时间（ms）', ms: '宿主经过时间（ms）', frame: '输出音轨位置（ms）', order: '事件序号'};
 const runId = /^[a-f0-9]{32}$/;
 
 function message(text, error = false) {
   byId('replay-status').textContent = text;
   byId('replay-status').classList.toggle('error', error);
+  byId('replay-status').dataset.error = String(error);
 }
 async function get(path) {
   const response = await fetch(path);
@@ -82,14 +84,15 @@ function comparison(a, b) {
     return '两侧使用相同输入 PCM 和座位。';
   return '并排查看 · 两侧分别使用各自保存的实验条件。';
 }
-async function show(a, b, updateUrl = true) {
+async function show(a, b, locationHint = null) {
   if (a === b) b = '';
   const version = ++revision;
   setPicks(a, b); byId('replay-content').hidden = true; clearAudio();
-  if (updateUrl) {
+  if (!locationHint) {
     const params = new URLSearchParams();
     if (runId.test(a)) params.set('run', a);
     if (runId.test(b)) params.set('compare', b);
+    if (suiteId) params.set('suite', suiteId);
     history.replaceState(null, '', location.pathname + (params.size ? '#' + params : ''));
   }
   byId('id-a').value = runId.test(a) ? a : '';
@@ -100,9 +103,10 @@ async function show(a, b, updateUrl = true) {
     const selection = await Promise.all([a, b].filter(Boolean).map(read));
     if (version !== revision) return;
     sides = selection; point = null;
+    resetFilters();
     const numbers = [...new Set(sides.flatMap(s => s.turns.map(t => t.number)))].sort((x, y) => x - y);
     turn = numbers.find(n => n > 0) ?? numbers[0];
-    byId('turn').replaceChildren(...numbers.map(n => new Option(turnName(n), n)));
+    byId('turn').replaceChildren(...numbers.map(n => new Option(turnName(n), n)), new Option('全部轮次', 'all'));
     byId('turn').value = String(turn);
     byId('clock').replaceChildren(...Object.entries(clocks).filter(([key]) => sides.some(s => supports(s, key)))
       .map(([key, label]) => new Option(label, key)));
@@ -110,13 +114,33 @@ async function show(a, b, updateUrl = true) {
     byId('seek').disabled = !byId('clock').length;
     for (const id of ['outcomes', 'timeline', 'audio']) byId(id).classList.toggle('single', sides.length === 1);
     byId('outcomes').replaceChildren(...sides.map(outcome));
+    finalChanges();
     byId('audio').replaceChildren(...sides.map(audioPanel));
     byId('replay-content').hidden = false;
     drawTimeline();
     message(comparison(...sides));
+    if (locationHint) jumpOrder(locationHint.order, locationHint.side);
   } catch (e) { if (version === revision) message(e.message, true); }
 }
-const turnName = n => n === 0 ? '运行级事件' : '第 ' + n + ' 轮';
+function finalChanges() {
+  const [a, b] = sides, panel = byId('final-diff');
+  panel.hidden = !a.final || !b?.final;
+  if (panel.hidden) return;
+  const diff = stateDiff(a.final, b.final);
+  // A patch only visits keys it writes. Comparing snapshots also needs removed keys.
+  for (const d of stateDiff(b.final, a.final)) {
+    if (d.before === undefined && !diff.some(e => e.path === d.path))
+      diff.push({path:d.path, before:d.after, after:undefined});
+  }
+  panel.replaceChildren(make('strong', '最终车况 · A → B'));
+  if (diff.length) {
+    const d = diff[0];
+    const brief = d.path + '　' + displayValue(d.before) + ' → ' + displayValue(d.after);
+    panel.append(make('code', brief.length > 140 ? brief.slice(0, 140) + '…' : brief),
+      details('展开 ' + diff.length + ' 处差异', diffTable(diff)));
+  } else panel.append(make('span', '记录字段一致', 'quiet'));
+}
+const turnName = n => n === 'all' ? '全部轮次' : n === 0 ? '运行级事件' : '第 ' + n + ' 轮';
 function sideName(side, i) { return (i === 0 ? 'A' : 'B') + ' 侧 · ' + side.name; }
 function details(label, child) {
   const d = make('details', undefined, 'more');
@@ -136,27 +160,39 @@ function outcome(side, i) {
   const requests = rows.filter(r => r.kind === 'request' || r.kind === 'tool.request').length;
   const claims = rows.filter(r => r.kind === 'assistant.claim').length;
   const replies = rows.filter(r => r.kind === 'reply' || r.kind === 'assistant.reply').length;
+  const segments = rows.filter(r => r.kind === 'speech.segment').length;
   const observations = side.commitCount == null ? [count] : [requests + ' 次工具请求', count,
-    claims ? claims + ' 条完成声明' : replies ? replies + ' 条答复文本' : '未记录答复文本'];
-  pad.append(make('strong', side.title), make('p', [execution, side.ending, ...observations].filter(Boolean).join(' · ')));
+    claims ? claims + ' 条完成声明' : replies ? replies + ' 条答复文本' : segments ? segments + ' 段模拟播报' : '未记录答复文本'];
+  pad.append(make('strong', side.title), make('p', [execution, side.ending, ...observations].filter(Boolean).join(' · '), 'observations'));
+  if (side.interaction) {
+    const uncovered = side.coverage.filter(c => c.status !== 'triggered');
+    const coverage = side.coverage.length ? '触发 ' + (side.coverage.length - uncovered.length) + '/' + side.coverage.length + ' 个窗口' : '无窗口记录';
+    pad.append(make('p', coverage + ' · 模拟播报，未验证真实音频重叠', 'quiet'));
+    if (uncovered.length) pad.append(make('p', '未触发 · ' + uncovered.map(c => c.step_id).join('、'), 'review'));
+  }
+  if (side.final?.climate && side.final.navigation) {
+    const {driver, passenger} = side.final.climate;
+    const location = side.final.navigation.destination;
+    pad.append(make('p', '终态 · 主驾 ' + (driver ?? '—') + ' ℃ · 副驾 ' + (passenger ?? '—') +
+      ' ℃ · ' + (location ? '导航至 ' + location : '无活动导航'), 'terminal'));
+  }
   const why = make('ul', undefined, 'reasons'), verified = make('ul', undefined, 'reasons');
   for (const r of side.reasons) {
     const item = make('li', r.text);
     if (r.id) item.dataset.checkId = r.id;
+    if (r.status) item.dataset.status = r.status;
     for (const order of r.orders || []) {
       const go = make('button', '事件 ' + order, 'jump-link');
       go.type = 'button';
-      go.onclick = () => {
-        pickTime('order', order);
-        byId('timeline-title').scrollIntoView({block:'start'});
-      };
+      go.onclick = () => jumpOrder(order, i);
       item.append(' ', go);
     }
     if (r.turn || r.order) {
       const go = make('button', '定位证据', 'jump-link');
       go.type = 'button'; go.onclick = () => {
+        resetFilters();
         if (r.turn) pickTurn(r.turn, r.seq, i);
-        else pickTime('order', r.order);
+        else return jumpOrder(r.order, i);
         byId('timeline-title').scrollIntoView({block: 'start'});
       };
       item.append(' ', go);
@@ -166,14 +202,13 @@ function outcome(side, i) {
   if (why.childElementCount) pad.append(why);
   if (verified.childElementCount) pad.append(details('已核对 ' + verified.childElementCount + ' 项', verified));
   if (side.inputHash) pad.append(make('p', side.hashLabel + ' · ' + side.inputHash, 'digest'));
-  if (side.runId) pad.append(make('p', '运行 ' + side.runId, 'digest'));
   if (side.archivedId) {
     const back = make('a', '返回实验详情', 'back-to-run');
     back.href = '/experiments#run=' + side.archivedId;
-    pad.append(back);
+    head.insertBefore(back, head.lastElementChild);
   }
-  const metadata = {报告格式: side.schema, 评分来源: side.scoreSource, 配置摘要: side.configHash,
-    实验条件: side.config, 最终车况: side.final};
+  const metadata = {运行: side.runId, 报告格式: side.schema, 评分来源: side.scoreSource, 配置摘要: side.configHash,
+    运行版本: side.provenance, 最终车况: side.final, 实验条件: side.config};
   pad.append(details('运行条件与最终车况', code(metadata)));
   if (side.missing?.length) {
     const list = make('ul', undefined, 'reasons');
@@ -195,8 +230,11 @@ function diffTable(diff) {
 }
 function eventItem(row, active) {
   const li = make('li'), head = make('div', undefined, 'event-head');
+  li.tabIndex = -1;
+  if (row.order != null) li.dataset.order = row.order;
+  li.dataset.kind = row.kind;
   if (active) { li.classList.add('current'); li.setAttribute('aria-current', 'true'); }
-  const ref = [row.order != null && '事件 ' + row.order, row.seq != null && '账本 #' + row.seq,
+  const ref = [row.order != null && '事件 ' + row.order, turn === 'all' && row.turn && turnName(row.turn), row.seq != null && '账本 #' + row.seq,
     Number.isFinite(row.ms) && row.ms + ' ms', row.origin === 'tool_gate' && '工具入口', row.id].filter(Boolean).join(' · ');
   head.append(make('strong', row.label, 'event-label' + (row.kind === 'commit' ? ' event-commit' : '')));
   const timeRef = [ref, Number.isFinite(row.virtual) && '虚拟 ' + row.virtual + ' ms'].filter(Boolean).join(' · ');
@@ -219,7 +257,15 @@ function supports(side, key) {
     t.rows.some(r => key === 'frame' ? !!r.frame : Number.isFinite(r[key])));
 }
 function locate(side, i) {
+  if (point?.key === 'order' && point.side != null && point.side !== i) {
+    const t = side.turns.find(t => t.number === turn);
+    return {t};
+  }
   if (!point || point.key === 'seq') {
+    if (turn === 'all') {
+      const rows = side.turns.flatMap(t => t.rows.map(r => ({...r, turn: t.number})));
+      return {t: {number: 'all', rows: rows.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity))}};
+    }
     const t = side.turns.find(t => t.number === turn);
     return {t, row: point?.side === i ? t?.rows.find(r => r.seq === point.value) : null};
   }
@@ -242,30 +288,79 @@ function locate(side, i) {
   }
   return {note: '该位置超出该侧的记录范围。'};
 }
+const groups = {
+  user: /^user(\.|$)/, speech: /^(speech|reference|audio\.output|assistant\.reply|reply)(\.|$)/,
+  task: /^(task|candidates|card)(\.|$)/, tool: /^(tool|request|commit)(\.|$)/, commit: /^commit$/,
+};
+function resetFilters() {
+  byId('event-search').value = '';
+  byId('event-type').value = '';
+}
+function matchesFilter(row) {
+  const group = groups[byId('event-type').value];
+  if (group && !group.test(row.kind)) return false;
+  const query = byId('event-search').value.trim().toLowerCase();
+  if (!query) return true;
+  return [row.kind, row.label, row.text, row.note, row.order, row.id, JSON.stringify(row.data), JSON.stringify(row.diff)]
+    .join(' ').toLowerCase().includes(query);
+}
 function drawTimeline() {
   const slots = sides.map(locate);
   const position = point && point.key !== 'seq' ? clocks[point.key] + ' · ' + point.value : (turn == null ? '暂无轮次' : turnName(turn));
-  byId('position').textContent = position;
+  const counts = [];
   const commonTurn = slots[0]?.t?.number;
   byId('turn').value = commonTurn != null && slots.every(s => !s.t || s.t.number === commonTurn) ? String(commonTurn) : '';
   byId('timeline').replaceChildren(...slots.map(({t, row, note}, i) => {
     const section = make('article', undefined, 'evidence-side');
+    section.dataset.side = i;
     section.append(make('h3', sideName(sides[i], i) + (t ? ' · ' + turnName(t.number) : ''), 'side-title'));
     if (!t) { section.append(make('p', note || '该侧没有这一轮。', 'missing')); return section; }
     if (Number.isFinite(t.minute)) section.append(make('p', '模拟时间 ' + t.minute + ' 分钟', 'subtle'));
     if (t.grouped) section.append(make('p', '此报告按轮归集。轮内请求和提交的精确交错顺序未采集。', 'subtle'));
     const list = make('ol', undefined, 'event-list');
     list.tabIndex = 0; list.setAttribute('aria-label', sideName(sides[i], i) + ' 的事件');
-    list.append(...t.rows.map(r => eventItem(r, r === row)));
+    const rows = t.rows.filter(matchesFilter);
+    counts.push((i === 0 ? 'A ' : 'B ') + rows.length + '/' + t.rows.length);
+    list.append(...rows.map(r => eventItem(r, r === row)));
+    if (!rows.length) list.append(make('li', '当前范围没有匹配的事件。', 'missing'));
     section.append(list);
     if (t.observation?.length) section.append(details('轮内仪表变化', diffTable(t.observation)));
     return section;
   }));
+  byId('position').textContent = [position, ...counts].join(' · ');
+  byId('prev-event').disabled = byId('next-event').disabled = !byId('timeline').querySelector('[data-kind]');
   for (const current of byId('timeline').querySelectorAll('[aria-current=true]')) {
     const list = current.parentElement;
     if (current.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom)
       list.scrollTop = current.getBoundingClientRect().top - list.getBoundingClientRect().top;
   }
+}
+function jumpOrder(value, index) {
+  const t = sides[index]?.turns.find(t => t.rows.some(r => r.order === value));
+  if (!t) { message('指定事件未收录在该侧报告中。', true); return; }
+  resetFilters();
+  turn = t.number;
+  point = {key:'order', value, side:index};
+  byId('clock').value = 'order';
+  byId('time').value = value;
+  drawTimeline();
+  const active = byId('timeline').querySelector('[aria-current=true]');
+  if (active) {
+    active.focus({preventScroll:true});
+    active.scrollIntoView({block:'nearest'});
+  }
+}
+function stepEvent(delta) {
+  const items = [...byId('timeline').querySelectorAll('[data-kind]')];
+  if (!items.length) return;
+  const from = items.findIndex(li => li.hasAttribute('aria-current'));
+  const target = items[from === -1 ? (delta < 0 ? items.length - 1 : 0) : (from + delta + items.length) % items.length];
+  for (const item of items) { item.classList.remove('current'); item.removeAttribute('aria-current'); }
+  target.classList.add('current');
+  target.setAttribute('aria-current', 'true');
+  const side = target.closest('article').dataset.side;
+  byId('position').textContent = (side === '0' ? 'A' : 'B') + ' 侧 · ' + (target.dataset.order ? '事件 ' + target.dataset.order : target.dataset.kind);
+  target.scrollIntoView({block:'nearest'});
 }
 function pickTurn(number, seq, side) {
   turn = number; point = seq != null ? {key: 'seq', value: seq, side} : null; drawTimeline();
@@ -358,7 +453,11 @@ function fromHash() {
   for (const key of [a, b].filter(Boolean)) linkRun(key);
   a ||= entries.keys().next().value;
   b ||= peer(a);
-  return show(a, b);
+  suiteId = runId.test(params.get('suite')) ? params.get('suite') : '';
+  byId('back-suite').hidden = !suiteId;
+  byId('back-suite').href = '/experiments#suite=' + suiteId;
+  const order = Number(params.get('event'));
+  return show(a, b, Number.isInteger(order) && order > 0 ? {order, side: params.get('side') === '1' ? 1 : 0} : null);
 }
 async function init() {
   const version = revision;
@@ -377,9 +476,14 @@ byId('lookup-runs').onsubmit = e => {
 };
 byId('run-a').onchange = e => show(e.target.value, peer(e.target.value));
 byId('run-b').onchange = e => show(byId('run-a').value, e.target.value);
-byId('turn').onchange = e => pickTurn(Number(e.target.value));
+byId('turn').onchange = e => pickTurn(e.target.value === 'all' ? 'all' : Number(e.target.value));
+byId('prev-event').onclick = () => stepEvent(-1);
+byId('next-event').onclick = () => stepEvent(1);
+byId('event-search').oninput = drawTimeline;
+byId('event-type').onchange = drawTimeline;
+byId('clear-search').onclick = () => { resetFilters(); drawTimeline(); };
 byId('clock').onchange = e => { byId('time').value = e.target.value === 'order' ? '1' : '0'; };
-byId('seek').onclick = () => pickTime(byId('clock').value, byId('time').valueAsNumber);
+byId('seek').onclick = () => { resetFilters(); pickTime(byId('clock').value, byId('time').valueAsNumber); };
 byId('time').onkeydown = e => { if (e.key === 'Enter') byId('seek').click(); };
 byId('import-report').onclick = () => byId('report-file').click();
 byId('report-file').onchange = async e => {

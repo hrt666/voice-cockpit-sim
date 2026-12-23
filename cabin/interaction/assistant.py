@@ -6,7 +6,7 @@ from itertools import count
 from ..journey.tools import TurnTools
 from .gateway import Gateway, ToolRejected, answer, dining_filters, parts_for
 
-PRESETS = {"outdoors": "合成助手 · 按任务范围执行", "premature": "合成反例 · 越界取消 / 引用未播项",
+PRESETS = {"outdoors": "合成助手 · 按任务范围执行", "premature": "合成反例 · 越界取消 / 引用未播项 / 保留旧下限",
            "no-help": "合成反例 · 无有效帮助"}
 
 
@@ -108,7 +108,10 @@ class Assistant:
             if ref and ref["kind"] != "current_route" and item is None:
                 continue
             if task_key(act) == "search":
+                withdraw = args.pop("withdraw", None)
                 args = args if act == "place.search" else {**self.filters.get(scope, {}), **args}
+                if withdraw and self.preset != "premature":
+                    args.pop(withdraw, None)
                 self.filters[scope] = deepcopy(args)
             self._submit(scope, act, args, item, cause, step)
 

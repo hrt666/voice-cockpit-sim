@@ -11,6 +11,7 @@
 | 字段 | 读取约定 |
 |---|---|
 | `schema`、`run_id`、`batch_id`、`created_at` | v1 契约，每个矩阵成员独立分配 run ID，同批共享 batch ID，创建时间为 UTC。 |
+| `provenance` | 新报告保存 `git_commit`、`source_sha256`、`python`、`evaluator` 和 `stages[]`。Git 不可用时保留空值。旧 v1 报告缺此字段仍可读取。阶段名、适配器、执行状态、版本来源和可观测模型标识分列，详见[身份协议](assistant-audio.md#如何核对模型版本)。 |
 | `config`、`config_sha256` | 三部分为当次实际的 scenario、user、assistant，保留完整剧本及覆盖后的种子。使用 UTF-8、无额外空白、键排序、保留 Unicode 的规范 JSON 计算 SHA-256。助手适配器使用本地枚举标识。所选模块 4 乘员保存在 user.spec。宿主注册的动态用户对端还保留配置 SHA-256；命令参数、环境变量和凭据不进入报告。 |
 | `comparison` | 匹配 `kind=fixed_wav`、`strict_audio=true` 和相等的 `key` 才能按严格同音频处理。key 覆盖场景、座位、原 WAV 及解码后 PCM 摘要。动态文本用户使用 `dynamic_seed`，同种子会随助手答复改变后续话语。真人文本使用 `human_input`，快照保留实际输入前缀。两者的 strict_audio 均为 false。 |
 | `execution`、`errors` | 宿主执行成功为 completed，适配器或运行器异常为 failed。errors 含具体阶段、代码和消息。一个成员失败仍可保留同批其他成员。 |
@@ -42,3 +43,7 @@
 文本实验直接使用 `cabin.users.runtime.run_user`，固定音频实验和原用户工作台共用 `cabin.users.runtime.run_pcm`，在同一已解析 PCM 上更换已注册的 ASR、LLM、TTS 或 A2A。默认规则用户可离线运行，使用 `--user-config examples/users/providers.json` 可选择仓库内条件夹具。每个矩阵成员从新车机状态开始。宿主阶段用单调时钟计时；查看同源接口中保存的 timeline 与 engine_events 可区分工具声明、回执、实际写入和物理声学缺测。
 
 模块 5 产生并持久化报告，模块 6 经只读接口消费证据和原始评分。任务工作台中现场试跑的完整 `cabin.user-run.v1` 和实验报告分属各自版本。后续迭代可继续读取已有 v1 运行。
+
+## 批次归档
+
+[批量回归](regression-lab.md)在单场景契约外加一层 `cabin.regression-suite.v1`。一个剧本与一个种子对应原矩阵的一组 `batch_id`，报告仍可逐份在回放页打开。动态比较保留 `kind=dynamic_seed`、`strict_audio=false`。每臂的 `report_sha256` 覆盖整份规范 JSON，包含时间戳、缺测声明、模型来源和诊断记录。独立复核还重跑交互并重算原始评分。报告摘要用于发现内容变化，不能鉴别作者身份。不同运行的宿主耗时与 UUID 会变，请用 `plan_sha256` 比对实验条件。

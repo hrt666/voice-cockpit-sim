@@ -32,11 +32,13 @@ def evaluate_interaction(report):
         return None
     case_id, spec = case
     checks = Checks()
+    coverage = []
     try:
         events = _events(report, checks)
         trace = Trace(events, checks)
         plans = _plans(spec)
-        _required_inputs(trace, plans, checks)
+        style = report["config"].get("user", {}).get("spec", {}).get("style", "")
+        coverage = _required_inputs(trace, plans, checks, style)
         verifier = Criteria(report, trace, plans, checks)
         verifier.spec = spec
         end = verifier.closed
@@ -65,4 +67,4 @@ def evaluate_interaction(report):
     except (KeyError, TypeError, ValueError, AttributeError, IndexError, RecursionError):
         # Imported/truncated evidence remains viewable even when nested fields are malformed.
         checks.add("shape", "报告格式", "insufficient", "部分交互字段缺失或类型不完整，无法核对全部判据。")
-    return checks.export(case_id)
+    return {**checks.export(case_id), "coverage": coverage}

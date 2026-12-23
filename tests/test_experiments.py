@@ -95,6 +95,10 @@ class ExperimentTests(unittest.TestCase):
             times = [e["elapsed_ms"] for e in r["timeline"]]
             self.assertEqual(times, sorted(times))
         self.assertNotEqual(low["recording"]["output"]["sha256_pcm"], high["recording"]["output"]["sha256_pcm"])
+        self.assertEqual(low["provenance"]["stages"][:2], high["provenance"]["stages"][:2])
+        self.assertNotEqual(low["provenance"]["stages"][-1], high["provenance"]["stages"][-1])
+        self.assertEqual([s["role"] for s in a2a["provenance"]["stages"]], ["a2a"])
+        self.assertEqual(len(a2a["provenance"]["source_sha256"]), 64)
         self.assertNotIn("asr.transcript", {e["kind"] for e in a2a["timeline"]})
         self.stop()
         self.start()

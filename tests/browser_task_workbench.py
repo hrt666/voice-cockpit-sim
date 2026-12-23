@@ -260,6 +260,7 @@ def main():
         folder = args.artifacts or Path(tmp)
         folder.mkdir(parents=True, exist_ok=True)
         proc = subprocess.Popen([sys.executable, "-B", "-m", "cabin", "serve", "--port", "0",
+                                 "--runs-dir", str(Path(tmp) / "runs"),
                                  "--user-config", "examples/users/providers.json"], cwd=ROOT,
                                 stdout=subprocess.PIPE, text=True)
         try:

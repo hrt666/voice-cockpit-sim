@@ -122,6 +122,38 @@ class AudioCliTests(unittest.TestCase):
             self.assertNotIn("assistant.claim", kinds(run))
             self.assertEqual(run["score"]["status"], "unfulfilled")
 
+    def test_model_version_requires_a_real_stage_frame_and_distinguishes_fixture_ids(self):
+        identity = packet("asr", "model_info", requested_model="local-asr/latest",
+                          resolved_model="local-asr/zh", model_revision="build-19")
+        transcript = packet("asr", "transcript", text="Set my temperature to twenty degrees.")
+        proc, report = self.cli(self.config(asr="stdio"), incoming=[identity, transcript])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        run, = report["runs"]
+        asr, llm, tts = run["provenance"]["stages"]
+        self.assertEqual(asr["source"], "peer_reported")
+        self.assertEqual(asr["resolved_model"], "local-asr/zh")
+        self.assertEqual(asr["model_revision"], "build-19")
+        self.assertIn("model.resolved", kinds(run))
+        self.assertIsNone(llm["resolved_model"])
+        self.assertEqual(llm["source"], "local_fixture")
+        self.assertNotEqual(llm["fixture_sha256"], tts["fixture_sha256"])
+        proc, report = self.cli(self.config(asr="stdio"), incoming=[transcript])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        unknown = report["runs"][0]["provenance"]["stages"][0]
+        self.assertEqual(unknown["source"], "unknown")
+        self.assertIsNone(unknown["model_revision"])
+
+    def test_reject_credential_and_repeated_model_metadata_without_starting_downstream(self):
+        token = "sk-" + "x" * 28
+        identity = packet("asr", "model_info", requested_model="latest",
+                          resolved_model="local-asr", model_revision="build-20")
+        for messages in ([{**identity, "model_revision": token}], [identity, identity]):
+            proc, report = self.cli(self.config(asr="stdio"), incoming=messages)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertNotIn(token, json.dumps(report))
+            self.assertEqual([s["state"] for s in report["runs"][0]["provenance"]["stages"]],
+                             ["failed", "not_started", "not_started"])
+
     def test_asr_can_be_swapped_without_access_to_dashboard_or_intent_labels(self):
         peer = self.config(asr="stdio")
         proc, report = self.cli(peer, incoming=[packet("asr", "transcript", text="Something else.")])

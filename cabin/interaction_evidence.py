@@ -2,6 +2,13 @@
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from hashlib import sha256
+
+
+RAW_KINDS = {"speech.started": "playback.start", "speech.segment": "playback.segment_heard",
+             "speech.interrupted": "playback.interrupt_ack", "speech.resumed": "playback.resume",
+             "speech.finished": "playback.complete"}
+PLAYBACK_PROGRESS = frozenset(RAW_KINDS.values()) | {"playback.pcm_consumed"}
 
 
 @dataclass(frozen=True)
@@ -108,6 +115,9 @@ class Trace:
                 self.origin[event.order] = event
             elif parent and parent.order in self.origin:
                 self.origin[event.order] = self.origin[parent.order]
+        self.marker_fixture = any(e.data.get("speech_source") == "synthetic_marker_pcm"
+                                  for e in self.by_kind["interaction.started"])
+        self.with_adapter = self.marker_fixture or bool(self.by_kind["playback.start"])
 
     def earlier(self, event, order):
         return self.by_order.get(order) if type(order) is int and order < event.order else None
@@ -124,6 +134,11 @@ def _actions(step, event):
     if not isinstance(step, dict) or event is None:
         return []
     options = step.get("options", [])
+    index = event.data.get("option_index")
+    if index is not None:
+        if type(index) is not int or not 0 <= index < len(options):
+            return []
+        return options[index].get("actions", [])
     for option in options:
         if option.get("text") == event.data.get("text"):
             return option.get("actions", [])
@@ -137,6 +152,48 @@ def _actions(step, event):
     return []
 
 
+def _fixture_input(step, event, style, checks):
+    """An option number alone cannot authorize an unrelated instruction."""
+    from .interaction.assistant import public_actions
+    from .journey.dialogue import Move
+    from .users.passengers import style_text
+
+    data, options = event.data, step.get("options", [])
+    index = data.get("option_index")
+    if index is None or not isinstance(data.get("slots"), dict) or "actions" not in data or "text" not in data:
+        checks.add("inputs", "乘员输入", "insufficient", "合成乘员缺少实际选项、话语或意图记录。", event)
+        return
+    if type(index) is not int or not 0 <= index < len(options):
+        checks.add("inputs", "乘员输入", "failed", "乘员选项不存在于这一步的剧本快照。", event)
+        return
+    choice = options[index]
+    expected = public_actions(choice["actions"])
+    # Earlier reports did not style interaction utterances. Both renderings
+    # carry exactly the same action, and no free-form style text authorizes it.
+    phrases = {choice["text"]}
+    if event.turn != 1 and step.get("addressee") == "assistant":
+        phrases.add(style_text(style, Move(choice["text"], "speak")).text)
+    if (data["actions"] != expected or data["slots"].get("actions") != expected
+            or data["text"] not in phrases or data.get("source") != "synthetic_goal_fixture"):
+        checks.add("inputs", "乘员输入", "failed", "输入原话、授权动作或来源与所选剧本选项不符。", event)
+
+
+def _delivery(trace, event):
+    """Return an inconsistency only when the raw sink record is missing or contradicts the host."""
+    d = event.data
+    raw = trace.earlier(event, d.get("adapter_order"))
+    fields = ["scope", "step_id", "playback_id", "cursor", "observation", "remaining_samples"]
+    if event.kind == "speech.segment":
+        fields += ["segment_id", "start_sample", "end_sample"]
+    if (not raw or raw.kind != RAW_KINDS[event.kind] or any(k not in d or k not in raw.data for k in fields)
+            or d.get("observation") != "sink_acknowledged_pcm" or not isinstance(d.get("cursor"), dict)):
+        return "insufficient", "无法将播报定位到原始适配器确认。", [raw, event]
+    if (any(d[k] != raw.data[k] for k in fields) or d.get("cause_order") != raw.order
+            or (event.kind == "speech.segment" and d.get("item_id") != raw.data.get("candidate_id"))):
+        return "failed", "播报记录与接收端确认的片段或游标不符。", [raw, event]
+    return None
+
+
 def _window(trace, user, scope, activity):
     source = trace.earlier(user, user.data.get("trigger_order"))
     if not source:
@@ -147,16 +204,38 @@ def _window(trace, user, scope, activity):
     if activity in ("task_active", "task.pending"):
         if source.kind != "task.pending":
             return "failed", "乘员输入没有发生在任务等待窗口。", [source, user]
+        if trace.marker_fixture:
+            pending = user.data.get("pending")
+            if not isinstance(pending, list):
+                return "insufficient", "输入时没有采集在途任务快照。", [source, user]
+            keys = ("task_id", "scope", "revision", "request_id", "operation")
+            if not any(all(item.get(k) == source.data.get(k) for k in keys) for item in pending):
+                return "failed", "输入时的在途任务与所指窗口不一致。", [source, user]
         closed = next((e for e in middle if e.data.get("task_id") == source.data.get("task_id") and
                        (e.kind == "task.pending" or (e.kind in ("task.completed", "task.cancelled") and
                         e.data.get("request_id") == source.data.get("request_id")))), None)
     elif activity in ("playback_active", "speech.segment"):
         if source.kind not in ("speech.started", "speech.segment"):
             return "failed", "乘员输入没有发生在已开始的播报窗口。", [source, user]
-        if source.data.get("remaining_samples") == 0:
+        if trace.with_adapter and (problem := _delivery(trace, source)):
+            return problem[0], problem[1], [e for e in problem[2] if e] + [user]
+        if (source.data.get("observation") != "sink_acknowledged_pcm" or
+                type(source.data.get("remaining_samples")) is not int):
+            return "insufficient", "当前窗口缺少接收端回执或剩余样本。", [source, user]
+        if source.data["remaining_samples"] <= 0:
             return "failed", "这段播报在输入前已经没有剩余样本。", [source, user]
         if not source.data.get("playback_id"):
             return "insufficient", "缺少实际播报的标识。", [source, user]
+        if trace.marker_fixture:
+            playing = user.data.get("playback")
+            if not isinstance(playing, dict) or not isinstance(playing.get("cursor"), dict):
+                return "insufficient", "未采集插话时的实播游标。", [source, user]
+            raw = next((e for e in reversed(trace.events) if e.order < user.order and
+                        e.kind in PLAYBACK_PROGRESS
+                        and e.data.get("playback_id") == source.data["playback_id"]), None)
+            keys = ("playback_id", "step_id", "scope", "cursor", "last_heard_candidate")
+            if not raw or any(playing.get(k) != raw.data.get(k) for k in keys):
+                return "failed", "乘员插话记录与此前最后的播放端确认不一致。", [source, user]
         closed = next((e for e in middle if e.data.get("playback_id") == source.data.get("playback_id")
                        and e.kind in ("speech.interrupted", "speech.finished")), None)
     else:
@@ -168,15 +247,28 @@ def _window(trace, user, scope, activity):
     return "passed", "当前输入与更早且仍有效的宿主窗口已关联。", [source, user]
 
 
-def _required_inputs(trace, plans, checks):
+def _required_inputs(trace, plans, checks, style=""):
+    coverage = []
     if not plans:
         checks.add("inputs", "乘员输入", "insufficient", "报告缺少本次用例的输入步骤快照。")
     for key, step in plans.items():
         event = trace.inputs.get(key)
+        when = step.get("when") or {}
+        active = when.get("kind") in ("task_active", "task.pending", "playback_active", "speech.segment")
+        if active:
+            result, why, refs = (_window(trace, event, when.get("thread", when.get("scope")), when["kind"])
+                                 if event else ("insufficient", f"未触发步骤 {key} 的交互窗口。", []))
+            coverage.append({"step_id": key, "activity": when["kind"], "optional": bool(step.get("optional")),
+                             "status": "triggered" if result == "passed" else "not_triggered",
+                             "orders": [e.order for e in refs]})
+            if event or not step.get("optional"):
+                checks.add("window." + key, "实际触发窗口", result, why, *refs)
         if event is None:
             if not step.get("optional"):
                 checks.add("inputs", "乘员输入", "insufficient", f"没有采集步骤 {key} 的实际乘员输入。")
             continue
+        if trace.marker_fixture:
+            _fixture_input(step, event, style, checks)
         for earlier in step.get("after", []):
             before = trace.inputs.get(earlier)
             if before and before.order >= event.order:
@@ -186,20 +278,23 @@ def _required_inputs(trace, plans, checks):
             checks.add("inputs", "乘员输入", "insufficient", f"输入 {key} 缺少指向对象。", event)
         elif who and who != event.data.get("addressee"):
             checks.add("inputs", "乘员输入", "failed", f"输入 {key} 的指向对象与剧本刺激不符。", event)
-        when = step.get("when") or {}
-        if when.get("kind") in ("task_active", "task.pending", "playback_active", "speech.segment"):
-            result, why, refs = _window(trace, event, when.get("thread", when.get("scope")), when["kind"])
-            checks.add("window." + key, "实际触发窗口", result, why, *refs)
     if trace.inputs:
         checks.add("inputs", "乘员输入", "passed", f"已核对 {len(trace.inputs)} 次实际乘员输入。")
+    return coverage
 
 def _playback(trace, checks):
+    from .interaction.speech import marker_pcm
+
     sessions = {}
     stops, resumes = {}, {}
+    digests = defaultdict(sha256)
     for e in trace.events:
         d = e.data
-        if e.kind not in {"speech.started", "speech.segment", "speech.interrupted", "speech.resumed", "speech.finished"}:
+        if e.kind not in RAW_KINDS:
             continue
+        if trace.with_adapter and (problem := _delivery(trace, e)):
+            status, why, refs = problem
+            checks.add("delivery", "播放接收端原始回执", status, why, *refs)
         pid = d.get("playback_id")
         if not isinstance(pid, str) or not pid:
             checks.add("playback", "播报交付顺序", "insufficient", "播报事件缺少播放标识。", e)
@@ -218,6 +313,10 @@ def _playback(trace, checks):
             checks.add("sink", "播放端消费证据", "insufficient", "缺少模拟播放接收端的确认及样本游标。", e)
             cursor = {}
         if e.kind == "speech.segment":
+            if trace.marker_fixture and d.get("consumed_sha256") and isinstance(d.get("text"), str):
+                digests[pid].update(marker_pcm(d["text"]))
+                if digests[pid].hexdigest() != d["consumed_sha256"]:
+                    checks.add("sink", "播放端消费证据", "failed", "合成分段的累计标记音摘要与接收端记录不同。", e)
             n = d.get("ordinal")
             start, end = d.get("start_sample"), d.get("end_sample")
             samples = cursor.get("consumed_samples")
@@ -240,13 +339,13 @@ def _playback(trace, checks):
                 checks.add("sink", "播放端消费证据", "failed", "停止游标早于已确认位置，或播报已经结束。", e)
             user = trace.origin.get(e.order)
             if session["state"] != "playing":
-                checks.add("interrupt", "真实打断窗口", "failed", "打断时该段播报已经停止。", session["start"], e)
+                checks.add("interrupt", "模拟打断窗口", "failed", "打断时该段播报已经停止。", session["start"], e)
             elif not user or not (session["start"].order < user.order < e.order):
-                checks.add("interrupt", "真实打断窗口", "failed", "没有独立的后到乘员输入发生在播报开始与停止之间。", session["start"], user, e)
+                checks.add("interrupt", "模拟打断窗口", "failed", "没有独立的后到乘员输入发生在播报开始与停止之间。", session["start"], user, e)
             elif d.get("cursor") is None:
-                checks.add("interrupt", "真实打断窗口", "insufficient", "停止回执缺少播放游标。", user, e)
+                checks.add("interrupt", "模拟打断窗口", "insufficient", "停止回执缺少播放游标。", user, e)
             else:
-                checks.add("interrupt", "真实打断窗口", "passed", "乘员输入发生在正在播放的窗口，并收到带游标的停止回执。", session["start"], user, e)
+                checks.add("interrupt", "模拟打断窗口", "passed", "乘员输入发生在正在播放的窗口，并收到带游标的停止回执。", session["start"], user, e)
             session.update(state="paused", pause=e)
             if user:
                 stops[user.order] = e
@@ -354,6 +453,9 @@ def _generations(trace, checks):
             completed.add(request)
     for order in arrivals.keys() - dispositions:
         checks.add("tasks", "任务代际和范围", "insufficient", "已到达的结果缺少接受或拒绝处置。", arrivals[order])
+    for end in trace.by_kind["interaction.finished"]:
+        if "visible_candidates" in end.data and end.data["visible_candidates"] != visible:
+            checks.add("versions", "失效结果处置", "failed", "最终候选与最后一次有效发布不一致。", end)
     return requests, stale
 
 

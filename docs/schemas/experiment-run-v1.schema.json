@@ -23,6 +23,35 @@
     "missing_data"
   ],
   "properties": {
+    "provenance": {
+      "type": "object",
+      "required": ["git_commit", "source_sha256", "python", "stages", "evaluator"],
+      "properties": {
+        "git_commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$"},
+        "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "python": {"type": "string"},
+        "evaluator": {"type": "string"},
+        "stages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["role", "adapter", "state", "source", "requested_model", "resolved_model", "model_revision", "fixture_sha256"],
+            "properties": {
+              "role": {"enum": ["asr", "llm", "tts", "a2a", "interaction", "journey"]},
+              "adapter": {"type": "string"},
+              "state": {"enum": ["completed", "failed", "started", "not_started"]},
+              "source": {"enum": ["local_fixture", "peer_reported", "unknown", "not_started"]},
+              "requested_model": {"type": ["string", "null"]},
+              "resolved_model": {"type": ["string", "null"]},
+              "model_revision": {"type": ["string", "null"]},
+              "fixture_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"}
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "schema": {
       "const": "cabin.experiment-run.v1"
     },

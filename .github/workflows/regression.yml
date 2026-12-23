@@ -1,0 +1,41 @@
+name: Offline cockpit regression
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Standard-library checks and matrix
+        run: |
+          python3 -m unittest discover -v
+          python3 -m cabin.matrix --check
+      - name: Eight scenarios and withdrawal variant with paired controls
+        run: |
+          python3 -m cabin regression --seeds 0-19 --runs-dir "$RUNNER_TEMP/fixtures" --output "$RUNNER_TEMP/suite.zip"
+          python3 -m cabin verify-archive "$RUNNER_TEMP/suite.zip"
+
+  workbench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare browser test dependencies in isolation
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ui"
+          "$RUNNER_TEMP/ui/bin/python" -m pip install --disable-pip-version-check 'playwright==1.62.0'
+      - name: Exercise local presets, audio fixtures, A/B, replay and downloads
+        run: |
+          chrome="$(command -v google-chrome || command -v chromium)"
+          "$RUNNER_TEMP/ui/bin/python" scripts/verify_workbench.py --chromium "$chrome" --full-matrix
